@@ -100,8 +100,10 @@ public partial class MainWindow : Window
     private Edge _edge = Edge.Top;
     private bool _hover, _hidden, _eqRunning, _wasCharging, _firstTrimDone, _alertBusy, _tempBusy, _inSetMode;
     private bool _actionArmed, _optimizing;
-    private DateTime _nextAutoOptimize = DateTime.Now.AddMinutes(1); // beri waktu setelah start
-    private TimeSpan _autoBackoff = TimeSpan.FromMinutes(10);
+    private DateTime _nextAutoOptimize = DateTime.Now.AddMinutes(10); // beri waktu setelah start
+    // Di bawah 50% optimasi otomatis justru membuat laptop lag (aplikasi terus memuat ulang memori)
+    private const int MinAutoThreshold = 50;
+    private TimeSpan _autoBackoff = TimeSpan.FromMinutes(30);
     private Pending? _current;
     private double _lastCpu;
     private double? _cpuTemp;
@@ -409,13 +411,19 @@ public partial class MainWindow : Window
         double curW = double.IsNaN(Pill.Width) ? w : Pill.Width;
         double curH = double.IsNaN(Pill.Height) ? h : Pill.Height;
         double headroom = ease is BackEase ? 1.12 : 1.0; // ruang untuk efek "memantul"
-        FitWindow(Math.Max(w * headroom, curW), Math.Max(h * headroom, curH));
+
+        // Mode lirik: jendela tetap selebar lirik terpanjang supaya tidak diubah ukurannya
+        // setiap baris berganti (mengubah ukuran jendela transparan itu mahal).
+        bool lyric = _mode == Mode.Lyric;
+        double fitW = Math.Max(w * headroom, curW);
+        if (lyric) fitW = Math.Max(fitW, LyricMaxW);
+        FitWindow(fitW, Math.Max(h * headroom, curH));
 
         var aw = new DoubleAnimation(w, dur) { EasingFunction = ease };
         var ah = new DoubleAnimation(h, dur) { EasingFunction = ease };
         ah.Completed += (_, _) =>
         {
-            if (token == _animToken) FitWindow(w, h);
+            if (token == _animToken && !(lyric && _mode == Mode.Lyric)) FitWindow(w, h);
         };
         Pill.BeginAnimation(WidthProperty, aw);
         Pill.BeginAnimation(HeightProperty, ah);
@@ -730,10 +738,12 @@ public partial class MainWindow : Window
         }
     }
 
+    private const double LyricMaxW = 480;
+
     private double LyricWidth()
     {
         LyricIdleText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        return Math.Clamp(LyricIdleText.DesiredSize.Width + 40, 160, 480);
+        return Math.Clamp(LyricIdleText.DesiredSize.Width + 40, 160, LyricMaxW);
     }
 
     /// <summary>Saat diam, pindah ke mode diam yang benar (mini / pil / lirik).</summary>
@@ -884,7 +894,7 @@ public partial class MainWindow : Window
 
         // Optimasi RAM otomatis di atas batas yang diatur, dengan jeda pengaman
         var st = AppSettings.Current;
-        if (st.AutoOptimizeRam && memLoad * 100 >= Math.Clamp(st.AutoOptimizeThreshold, 20, 95) &&
+        if (st.AutoOptimizeRam && memLoad * 100 >= Math.Clamp(st.AutoOptimizeThreshold, MinAutoThreshold, 95) &&
             !_optimizing && now >= _nextAutoOptimize)
         {
             _ = AutoOptimizeAsync();
@@ -1057,7 +1067,9 @@ public partial class MainWindow : Window
             _firstTrimDone = true;
             GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         }
-        if ((DateTime.Now - _lastTrim).TotalSeconds < 60) return;
+        // Tidak lagi merapikan memori Notch sendiri berulang-ulang:
+        // itu membuat notch patah-patah setiap kali dibuka.
+        if (_lastTrim != DateTime.MinValue) return;
         _lastTrim = DateTime.Now;
         NativeMethods.TrimWorkingSet();
     }
@@ -1394,21 +1406,21 @@ public partial class MainWindow : Window
         _optimizing = true;
         try
         {
-            int threshold = Math.Clamp(AppSettings.Current.AutoOptimizeThreshold, 20, 95);
+            int threshold = Math.Clamp(AppSettings.Current.AutoOptimizeThreshold, MinAutoThreshold, 95);
             var r = await Task.Run(() => Optimizer.TrimAll(_stats, deep: false));
             double after = r.TotalGb > 0 ? r.UsedGb / r.TotalGb * 100 : 0;
 
             if (after < threshold)
             {
                 // Berhasil turun: boleh coba lagi 5 menit lagi
-                _autoBackoff = TimeSpan.FromMinutes(10);
-                _nextAutoOptimize = DateTime.Now.AddMinutes(5);
+                _autoBackoff = TimeSpan.FromMinutes(30);
+                _nextAutoOptimize = DateTime.Now.AddMinutes(30);
             }
             else
             {
                 // Memang dipakai aplikasi: jangan dipaksa terus (10 → 20 → 40 → 60 menit)
                 _nextAutoOptimize = DateTime.Now + _autoBackoff;
-                _autoBackoff = TimeSpan.FromMinutes(Math.Min(60, _autoBackoff.TotalMinutes * 2));
+                _autoBackoff = TimeSpan.FromMinutes(Math.Min(120, _autoBackoff.TotalMinutes * 2));
             }
 
             if (r.FreedGb >= 0.3)

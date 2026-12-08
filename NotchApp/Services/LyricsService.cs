@@ -118,7 +118,7 @@ internal sealed class LyricsService
                 {
                     using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
                     var lines = ParseLrc(GetString(doc.RootElement, "syncedLyrics"));
-                    if (lines != null) return lines;
+                    if (lines != null) return await PreferRomajiAsync(lines, title, artist, duration, preferRomaji);
                     plain ??= GetString(doc.RootElement, "plainLyrics");
                 }
             }
@@ -130,7 +130,7 @@ internal sealed class LyricsService
         {
             var found = await SearchAsync((artist + " " + title).Trim(), duration, 8);
             if (found == null && artist.Length > 0) found = await SearchAsync(title, duration, 4);
-            if (found != null) return found;
+            if (found != null) return await PreferRomajiAsync(found, title, artist, duration, preferRomaji);
         }
         catch { }
 
@@ -170,7 +170,22 @@ internal sealed class LyricsService
         return c;
     }
 
-    private static async Task<List<Line>?> NetEaseAsync(string title, string artist, TimeSpan duration, bool preferRomaji)
+    /// <summary>Lirik Jepang + ingin romaji → coba romaji resmi dari NetEase dulu.</summary>
+    private static async Task<List<Line>> PreferRomajiAsync(List<Line> lines, string title, string artist,
+        TimeSpan duration, bool preferRomaji)
+    {
+        if (!preferRomaji || !lines.Any(l => Romaji.HasJapanese(l.Text))) return lines;
+        try
+        {
+            var roma = await NetEaseAsync(title, artist, duration, preferRomaji: true, romajiOnly: true);
+            if (roma != null) return roma;
+        }
+        catch { }
+        return lines; // dikonversi Notch sendiri nanti
+    }
+
+    private static async Task<List<Line>?> NetEaseAsync(string title, string artist, TimeSpan duration,
+        bool preferRomaji, bool romajiOnly = false)
     {
         string q = Uri.EscapeDataString((title + " " + artist).Trim());
         string json = await NetEase.GetStringAsync($"https://music.163.com/api/search/get/web?s={q}&type=1&limit=10&offset=0");
@@ -208,7 +223,7 @@ internal sealed class LyricsService
             var roma = ParseLrc(NestedLyric(root, "romalrc"));
             if (roma != null && roma.Count > 3) return roma;
         }
-        return ParseLrc(NestedLyric(root, "lrc"));
+        return romajiOnly ? null : ParseLrc(NestedLyric(root, "lrc"));
     }
 
     private static string? NestedLyric(JsonElement root, string name)

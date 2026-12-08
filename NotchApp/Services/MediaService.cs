@@ -74,8 +74,11 @@ internal sealed class MediaService
 
     private void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e)
     {
+        // Browser mengirim ini sangat sering. Cukup simpan posisinya; progress & lirik
+        // membacanya sendiri. UI hanya diperbarui jika ada/tidaknya timeline berubah.
+        bool had = HasTimeline;
         ReadTimeline(s);
-        Changed?.Invoke();
+        if (had != HasTimeline) Changed?.Invoke();
     }
 
     private void ReadTimeline(GlobalSystemMediaTransportControlsSession s)

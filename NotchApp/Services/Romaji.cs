@@ -53,8 +53,29 @@ internal static class Romaji
         }
     }
 
-    /// <summary>True jika kanji bisa dibaca (bahasa Jepang terpasang di Windows).</summary>
-    public static bool KanjiSupported => Ime != null;
+    private static bool? _analyzerOk;
+
+    /// <summary>Penganalisis bawaan Windows (Windows.Globalization) — tidak butuh paket bahasa Jepang.</summary>
+    private static bool AnalyzerOk
+    {
+        get
+        {
+            if (_analyzerOk.HasValue) return _analyzerOk.Value;
+            try
+            {
+                var words = Windows.Globalization.JapanesePhoneticAnalyzer.GetWords("日本");
+                _analyzerOk = words.Count > 0 && words.Any(w => !string.IsNullOrEmpty(w.YomiText));
+            }
+            catch
+            {
+                _analyzerOk = false;
+            }
+            return _analyzerOk.Value;
+        }
+    }
+
+    /// <summary>True jika kanji bisa dibaca.</summary>
+    public static bool KanjiSupported => AnalyzerOk || Ime != null;
 
     public static bool IsKana(char c) => c is >= '぀' and <= 'ヿ' || c == 'ー';
     public static bool IsKanji(char c) => c is >= '一' and <= '鿿' || c is >= '㐀' and <= '䶿' || c == '々';
@@ -64,6 +85,64 @@ internal static class Romaji
     public static string ToRomaji(string line)
     {
         if (string.IsNullOrEmpty(line) || !HasJapanese(line)) return line;
+
+        if (AnalyzerOk)
+        {
+            try
+            {
+                string viaAnalyzer = ToRomajiAnalyzer(line);
+                if (!viaAnalyzer.Any(IsKanji)) return viaAnalyzer;
+            }
+            catch { /* lanjut ke cara IME */ }
+        }
+        return ToRomajiIme(line);
+    }
+
+    /// <summary>Pakai Windows.Globalization.JapanesePhoneticAnalyzer: cara baca + pemisahan kata.</summary>
+    private static string ToRomajiAnalyzer(string line)
+    {
+        var sb = new StringBuilder();
+        // API membatasi 100 karakter per panggilan
+        for (int start = 0; start < line.Length; start += 100)
+        {
+            string chunk = line.Substring(start, Math.Min(100, line.Length - start));
+            foreach (var w in Windows.Globalization.JapanesePhoneticAnalyzer.GetWords(chunk))
+            {
+                string display = w.DisplayText ?? "";
+                string yomi = string.IsNullOrEmpty(w.YomiText) ? display : w.YomiText;
+
+                string r = display switch
+                {
+                    "は" => "wa",   // partikel
+                    "へ" => "e",
+                    "を" => "o",
+                    _ => HasJapanese(display) ? KanaToRomaji(yomi) : display,
+                };
+                r = r.Trim();
+                if (r.Length == 0) continue;
+
+                bool punct = r.Length == 1 && (char.IsPunctuation(r[0]) || char.IsSymbol(r[0]));
+                if (sb.Length > 0 && sb[^1] != ' ' && !punct) sb.Append(' ');
+                sb.Append(r);
+            }
+        }
+        return CleanSpaces(sb.ToString());
+    }
+
+    private static string CleanSpaces(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (char c in s)
+        {
+            if (c == ' ' && sb.Length > 0 && sb[^1] == ' ') continue;
+            sb.Append(c);
+        }
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>Cara lama: Microsoft IME Jepang (jika terpasang) + tabel kana.</summary>
+    private static string ToRomajiIme(string line)
+    {
 
         var sb = new StringBuilder();
         foreach (var token in Tokenize(line))

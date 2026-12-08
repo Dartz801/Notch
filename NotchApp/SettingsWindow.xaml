@@ -660,7 +660,7 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                             <TextBlock Style="{StaticResource RowTitle}" Text="Optimasi RAM otomatis"/>
-                            <TextBlock Style="{StaticResource RowDesc}" Text="Paling sering tiap 5 menit; ditunda sampai 60 menit jika RAM memang sedang dipakai. Browser tidak disentuh."/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Paling sering tiap 30 menit; ditunda sampai 2 jam jika RAM memang sedang dipakai. Browser &amp; aplikasi aktif tidak disentuh."/>
                         </StackPanel>
                         <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding AutoOptimizeRam, NotifyOnSourceUpdated=True}"/>
                     </Grid>
@@ -670,13 +670,13 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                             <TextBlock Style="{StaticResource RowTitle}" Text="Jalankan saat RAM di atas"/>
-                            <TextBlock Style="{StaticResource RowDesc}" Text="Saran: 50–70%. Terlalu rendah justru membuat laptop terasa berat."/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Minimal 50%. Batas rendah justru membuat laptop terasa berat."/>
                         </StackPanel>
                             <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
                             <TextBlock Style="{StaticResource ValueText}" Text="{Binding Value, ElementName=RamSlider, StringFormat={}{0:0}%}"/>
                             </ContentControl>
                         </Grid>
-                        <Slider x:Name="RamSlider" Minimum="20" Maximum="95" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                        <Slider x:Name="RamSlider" Minimum="50" Maximum="95" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,10,0,0"
                                 Value="{Binding AutoOptimizeThreshold, NotifyOnSourceUpdated=True}"/>
                     </StackPanel>
                     </StackPanel>

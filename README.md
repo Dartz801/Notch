@@ -5,7 +5,7 @@ Pil hitam ala Dynamic Island di tengah atas layar. Ringan: satu timer per detik,
 ## Fitur (v1.8)
 - **Mode mini (auto-hide, default)**: notch mengecil jadi garis tipis agar tab browser bisa diklik. Dorong kursor ke tepi atas & tahan ±0,35 dtk untuk membuka. Ukuran garis bisa diatur (default 180×10 px); strip menyala warna aksen saat lagu diputar.
 - **Mode kecil** (jika auto-hide dimatikan): jam + CPU %. Saat lagu diputar: mini cover + equalizer.
-- **Lirik lagu (subtitle)**: baris lirik berjalan mengikuti lagu (sumber: LRCLIB, lalu NetEase Cloud Music; lirik tanpa timing tetap tampil dengan waktu perkiraan). Lirik Jepang bisa tampil dalam **romaji** (kanji dibaca lewat IME Jepang Windows). Saat diam notch menampilkan baris lirik yang sedang dinyanyikan; saat dibuka tampil di bawah progress lagu.
+- **Lirik lagu (subtitle)**: baris lirik berjalan mengikuti lagu (sumber: LRCLIB, lalu NetEase Cloud Music; lirik tanpa timing tetap tampil dengan waktu perkiraan). Lirik Jepang tampil dalam **romaji** (romaji resmi NetEase bila ada; jika tidak, kanji dibaca dengan penganalisis Jepang bawaan Windows). Saat diam notch menampilkan baris lirik yang sedang dinyanyikan; saat dibuka tampil di bawah progress lagu.
 - **Cuaca**: suhu & kondisi di mode lebar (Open-Meteo; kota bisa diatur atau otomatis).
 - **Efficiency mode otomatis**: aplikasi latar belakang (default: Telegram, Discord, Steam, HoYoPlay, Epic) dibuat hemat CPU saat tidak dipakai, normal lagi saat dibuka.
 - **Profil Normal / Kerja / Game** (satu klik di notch): Kerja = tutup aplikasi non-kerja + mode Seimbang + optimasi RAM; Game = Opera & Telegram dihemat + mode Performa + optimasi RAM.
