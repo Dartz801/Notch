@@ -75,11 +75,43 @@
                               IsChecked="{Binding AutoHide, NotifyOnSourceUpdated=True}"/>
                     <TextBlock Style="{StaticResource Hint}" Margin="22,0,0,10"
                                Text="Notch mengecil jadi garis tipis agar tidak menghalangi tab browser. Dorong kursor ke tepi atas layar dan tahan sebentar untuk membuka."/>
+                    <StackPanel Margin="22,0,0,12">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Value, ElementName=MiniLenSlider, StringFormat={}{0:0} px}"/>
+                            <TextBlock Text="Panjang garis mini"/>
+                        </DockPanel>
+                        <Slider x:Name="MiniLenSlider" Minimum="100" Maximum="320" TickFrequency="10" IsSnapToTickEnabled="True"
+                                Margin="0,4,0,8" Value="{Binding MiniLength, NotifyOnSourceUpdated=True}"/>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Value, ElementName=MiniThickSlider, StringFormat={}{0:0} px}"/>
+                            <TextBlock Text="Tebal garis mini"/>
+                        </DockPanel>
+                        <Slider x:Name="MiniThickSlider" Minimum="6" Maximum="18" TickFrequency="1" IsSnapToTickEnabled="True"
+                                Margin="0,4,0,0" Value="{Binding MiniThickness, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <CheckBox Content="Jam di tengah (mode pil)" Margin="0,0,0,10"
+                              IsChecked="{Binding ClockCenter, NotifyOnSourceUpdated=True}"/>
                     <TextBlock Text="Posisi" Margin="0,2,0,2"/>
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="PosLeft" Content="Kiri" GroupName="Pos" Checked="Pos_Checked"/>
-                        <RadioButton x:Name="PosCenter" Content="Tengah" GroupName="Pos" Checked="Pos_Checked"/>
-                        <RadioButton x:Name="PosRight" Content="Kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                        <RadioButton x:Name="PosLeft" Content="Atas kiri" GroupName="Pos" Checked="Pos_Checked"/>
+                        <RadioButton x:Name="PosCenter" Content="Atas tengah" GroupName="Pos" Checked="Pos_Checked"/>
+                        <RadioButton x:Name="PosRight" Content="Atas kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="PosSideLeft" Content="Samping kiri" GroupName="Pos" Checked="Pos_Checked"/>
+                        <RadioButton x:Name="PosSideRight" Content="Samping kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                    </StackPanel>
+
+                    <StackPanel x:Name="SidePanel" Margin="0,10,0,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}" x:Name="SideOffsetText"/>
+                            <TextBlock Text="Posisi naik / turun (mode samping)"/>
+                        </DockPanel>
+                        <Slider x:Name="SideSlider" Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                Margin="0,4,0,0" Value="{Binding SideOffset, NotifyOnSourceUpdated=True}"
+                                ValueChanged="SideSlider_ValueChanged"/>
                     </StackPanel>
 
                     <DockPanel Margin="0,12,0,0">
@@ -118,8 +150,14 @@
                 <StackPanel>
                     <CheckBox Content="CPU % di mode kecil" IsChecked="{Binding ShowCpuCompact, NotifyOnSourceUpdated=True}"/>
                     <CheckBox Content="Musik (cover, kontrol, equalizer)" IsChecked="{Binding ShowMedia, NotifyOnSourceUpdated=True}"/>
+                    <CheckBox Content="Lirik lagu (subtitle)" Margin="22,2,0,2" IsChecked="{Binding ShowLyrics, NotifyOnSourceUpdated=True}"/>
+                    <CheckBox Content="Tampilkan baris lirik di notch saat diam" Margin="44,2,0,5"
+                              IsChecked="{Binding LyricsInIdle, NotifyOnSourceUpdated=True}"/>
                     <CheckBox Content="Volume &amp; kecerahan" IsChecked="{Binding ShowVolumeOsd, NotifyOnSourceUpdated=True}"/>
                     <CheckBox Content="Peringatan CPU/RAM tinggi" IsChecked="{Binding ShowAlerts, NotifyOnSourceUpdated=True}"/>
+                    <CheckBox x:Name="AdminBox" Content="Jalankan sebagai administrator (optimasi RAM maksimal)"
+                              Checked="AdminBox_Changed" Unchecked="AdminBox_Changed"/>
+                    <TextBlock x:Name="AdminHint" Style="{StaticResource Hint}" Margin="22,0,0,8"/>
                     <CheckBox Content="Optimasi RAM otomatis" IsChecked="{Binding AutoOptimizeRam, NotifyOnSourceUpdated=True}"/>
                     <StackPanel Margin="22,2,0,6">
                         <DockPanel>
@@ -138,6 +176,41 @@
                     <CheckBox Content="Kecepatan jaringan" IsChecked="{Binding ShowNetwork, NotifyOnSourceUpdated=True}"/>
                     <CheckBox Content="Notif Wi-Fi / internet tersambung &amp; terputus" IsChecked="{Binding NotifyNetwork, NotifyOnSourceUpdated=True}"/>
                     <CheckBox Content="Tombol mode daya (Hemat / Seimbang / Performa)" IsChecked="{Binding ShowPowerMode, NotifyOnSourceUpdated=True}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ============ CUACA ============ -->
+            <TextBlock Text="CUACA" Style="{StaticResource Section}"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <CheckBox Content="Tampilkan cuaca" IsChecked="{Binding ShowWeather, NotifyOnSourceUpdated=True}"/>
+                    <TextBlock Text="Kota" Margin="0,8,0,4"/>
+                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5"
+                             Text="{Binding WeatherCity, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                               Text="Contoh: Bogor. Kosongkan untuk mendeteksi lokasi otomatis dari internet. Data dari Open-Meteo, diperbarui tiap 20 menit."/>
+                    <TextBlock x:Name="WeatherStatus" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ============ EFFICIENCY & PROFIL ============ -->
+            <TextBlock Text="HEMAT CPU &amp; PROFIL" Style="{StaticResource Section}"/>
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <CheckBox Content="Efficiency mode otomatis untuk aplikasi latar belakang" IsChecked="{Binding EcoAuto, NotifyOnSourceUpdated=True}"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="22,0,0,6"
+                               Text="Aplikasi di bawah ini dibuat hemat CPU saat tidak sedang dipakai, dan kembali normal begitu jendelanya kamu buka."/>
+                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5" Margin="22,0,0,0"
+                             Text="{Binding EcoApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+
+                    <TextBlock Text="Profil Kerja: aplikasi yang ditutup" Margin="0,14,0,4"/>
+                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5"
+                             Text="{Binding NonWorkApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    <TextBlock Text="Profil Game: aplikasi yang dihemat" Margin="0,10,0,4"/>
+                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5"
+                             Text="{Binding GameEcoApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
+                               Text="Pisahkan dengan koma, pakai nama proses seperti di Task Manager › Details (tanpa .exe), mis. Telegram, opera, Discord, Steam. Proses sistem Windows tidak bisa ditutup."/>
                 </StackPanel>
             </Border>
 
@@ -171,7 +244,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="Notch v1.4 · ©2026 Yudha Prastyo" Style="{StaticResource Hint}"
+            <TextBlock Text="Notch v1.7 · ©2026 Yudha Prastyo" Style="{StaticResource Hint}"
                        HorizontalAlignment="Center" Margin="0,18,0,0"/>
         </StackPanel>
     </ScrollViewer>

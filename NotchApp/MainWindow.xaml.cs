@@ -18,14 +18,18 @@ namespace NotchApp;
 
 public partial class MainWindow : Window
 {
-    private enum Mode { Mini, Compact, Osd, Notify, Expanded }
+    private enum Mode { Mini, Lyric, Compact, Osd, Notify, Expanded }
+    private enum Edge { Top, Left, Right }
 
     private sealed record Pending(string Glyph, BitmapImage? Icon, string App, string Title, string Body, bool Alert,
         string? ActionText = null, Action? OnAction = null, bool Confirm = false);
 
     // Ukuran dasar jendela & pil (DIP, sebelum dikali skala)
-    private const double BaseW = 520, BaseH = 340;
-    private const double MiniW = 140, MiniH = 6;
+    private const double BaseW = 520, BaseH = 400;
+    // Ukuran mode mini mengikuti pengaturan
+    private static double MiniW => Math.Clamp(AppSettings.Current.MiniLength, 100, 320);
+    private static double MiniH => Math.Clamp(AppSettings.Current.MiniThickness, 6, 18);
+    private static readonly Brush MiniIdleBrush = Frozen(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF));
     private const double CompactW = 230, CompactH = 34;
     private const double OsdW = 320, OsdH = 40;
     private const double NotifyW = 400, NotifyH = 68;
@@ -50,7 +54,7 @@ public partial class MainWindow : Window
         new PropertyMetadata(17.0, (d, e) =>
         {
             var r = (double)e.NewValue;
-            ((MainWindow)d).Pill.CornerRadius = new CornerRadius(0, 0, r, r);
+            ((MainWindow)d).ApplyCorner(r);
         }));
 
     public double Radius
@@ -67,6 +71,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _leaveDelay = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly DispatcherTimer _netDebounce = new() { Interval = TimeSpan.FromMilliseconds(2500) };
     private readonly DispatcherTimer _trim = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(8) };
+    private readonly DispatcherTimer _lyricTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _ecoDebounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
     // ---- Layanan ----
     private readonly SystemStats _stats = new();
@@ -76,12 +82,19 @@ public partial class MainWindow : Window
     private readonly HardwareMonitor _hw = new();
     private readonly NetworkMonitor _net = new();
     private readonly CalendarService _cal = new();
+    private readonly LyricsService _lyrics = new();
+    private readonly WeatherService _weather = new();
+    private readonly EfficiencyService _eco = new();
+    private string _lyricKey = "";
+    private int _lyricIndex = -2;
+    private bool _ecoBusy;
     private readonly SolidColorBrush _accent = new(DefaultAccent);
     private TrayIcon? _tray;
     private SettingsWindow? _settingsWindow;
 
     // ---- Status ----
     private Mode _mode = Mode.Compact;
+    private Edge _edge = Edge.Top;
     private bool _hover, _hidden, _eqRunning, _wasCharging, _firstTrimDone, _alertBusy, _tempBusy, _inSetMode;
     private bool _actionArmed, _optimizing;
     private DateTime _nextAutoOptimize = DateTime.Now.AddMinutes(1); // beri waktu setelah start
@@ -117,7 +130,7 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         foreach (var bar in Equalizer.Children.OfType<Border>()) bar.Background = _accent;
-        MiniLine.Background = _accent;
+
         ProgressFill.Background = _accent;
 
         _tick.Tick += (_, _) => OnTick();
@@ -149,7 +162,14 @@ public partial class MainWindow : Window
         _wasCharging = _stats.GetBattery().Charging;
 
         // Jendela aktif berganti → cek layar penuh seketika
-        _winEventProc = (_, _, _, _, _, _, _) => CheckFullscreen();
+        _winEventProc = (_, _, _, _, _, _, _) =>
+        {
+            CheckFullscreen();
+            _ecoDebounce.Stop();   // jendela aktif berganti → atur ulang efficiency mode
+            _ecoDebounce.Start();
+        };
+        _ecoDebounce.Tick += (_, _) => { _ecoDebounce.Stop(); ApplyEco(); };
+        _lyricTimer.Tick += (_, _) => UpdateLyrics();
         _winHook = NativeMethods.SetWinEventHook(NativeMethods.EVENT_SYSTEM_FOREGROUND,
             NativeMethods.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, 0);
 
@@ -179,6 +199,11 @@ public partial class MainWindow : Window
         };
 
         _tray = new TrayIcon(OpenSettings, ExitApp);
+        Application.Current.Exit += (_, _) =>
+        {
+            // Pastikan ikon tray hilang juga saat Notch dibuka ulang sebagai admin
+            try { _tray?.Dispose(); } catch { }
+        };
 
         _tick.Start();
         _trim.Start();
@@ -190,6 +215,8 @@ public partial class MainWindow : Window
         await _notif.StartAsync();
         _notif.SetEnabled(AppSettings.Current.ShowNotifications);
         await RefreshCalendarAsync();
+        await RefreshWeatherAsync();
+        ApplyEco();
     }
 
     // ------------------------------------------------------------------
@@ -205,6 +232,13 @@ public partial class MainWindow : Window
         Width = BaseW * scale;
         Height = BaseH * scale;
 
+        _edge = s.Position switch
+        {
+            "SideLeft" => Edge.Left,
+            "SideRight" => Edge.Right,
+            _ => Edge.Top,
+        };
+
         switch (s.Position)
         {
             case "Left":
@@ -215,11 +249,51 @@ public partial class MainWindow : Window
                 Pill.HorizontalAlignment = HorizontalAlignment.Right;
                 Pill.Margin = new Thickness(0, 0, 16, 0);
                 break;
+            case "SideLeft":
+                Pill.HorizontalAlignment = HorizontalAlignment.Left;
+                Pill.Margin = new Thickness(0);
+                break;
+            case "SideRight":
+                Pill.HorizontalAlignment = HorizontalAlignment.Right;
+                Pill.Margin = new Thickness(0);
+                break;
             default:
                 Pill.HorizontalAlignment = HorizontalAlignment.Center;
                 Pill.Margin = new Thickness(0);
                 break;
         }
+
+        // Tepi yang menempel layar tidak diberi garis tepi & sudut
+        bool side = _edge != Edge.Top;
+        Pill.VerticalAlignment = side ? VerticalAlignment.Center : VerticalAlignment.Top;
+        Pill.BorderThickness = _edge switch
+        {
+            Edge.Left => new Thickness(0, 1, 1, 1),
+            Edge.Right => new Thickness(1, 1, 0, 1),
+            _ => new Thickness(1, 0, 1, 1),
+        };
+        ApplyCorner(Radius);
+
+        // Garis mini: mendatar di atas, tegak di samping
+        double lineT = Math.Max(2, Math.Round(MiniH * 0.35)); // strip terang di dalam garis
+        double inset = Math.Round(MiniW * 0.15);
+        MiniLine.Width = side ? lineT : double.NaN;
+        MiniLine.Height = side ? double.NaN : lineT;
+        MiniLine.CornerRadius = new CornerRadius(lineT / 2);
+        MiniLine.Margin = side ? new Thickness(0, inset, 0, inset) : new Thickness(inset, 0, inset, 0);
+        MiniLine.HorizontalAlignment = side ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        MiniLine.VerticalAlignment = side ? VerticalAlignment.Stretch : VerticalAlignment.Center;
+
+        // Animasi "muncul" dari arah tepi yang menempel
+        var origin = _edge switch
+        {
+            Edge.Left => new Point(0, 0.5),
+            Edge.Right => new Point(1, 0.5),
+            _ => new Point(0.5, 0),
+        };
+        foreach (var el in new UIElement[] { MiniContent, Compact, Osd, Notify, Expanded })
+            el.RenderTransformOrigin = origin;
+
         PositionWindow();
 
         byte alpha = (byte)Math.Round(Math.Clamp(s.NotchOpacity, 0.5, 1.0) * 255);
@@ -228,9 +302,23 @@ public partial class MainWindow : Window
         MediaSection.Visibility = s.ShowMedia ? Visibility.Visible : Visibility.Collapsed;
         _notif.SetEnabled(s.ShowNotifications);
         if (s.ShowCalendar) _ = RefreshCalendarAsync(); // dibatasi otomatis; unduh ulang hanya jika alamat berubah
+        if (s.ShowWeather && IsLoaded) _ = RefreshWeatherAsync(); // dibatasi 20 menit, kecuali kota berubah
+        if (IsLoaded) ApplyEco();
+
+        ClockText.Visibility = s.ClockCenter ? Visibility.Collapsed : Visibility.Visible;
+        ClockCenterText.Visibility = s.ClockCenter ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateMedia();
         if (IsIdle && _mode != IdleMode() && IsLoaded) SetMode(IdleMode());
+        else if (_mode == Mode.Mini && IsLoaded)
+        {
+            // Ukuran/posisi mini berubah: animasikan ke ukuran baru
+            bool sideNow = _edge != Edge.Top;
+            var d = TimeSpan.FromMilliseconds(200);
+            Pill.BeginAnimation(WidthProperty, new DoubleAnimation(sideNow ? MiniH : MiniW, d));
+            Pill.BeginAnimation(HeightProperty, new DoubleAnimation(sideNow ? MiniW : MiniH, d));
+            BeginAnimation(RadiusProperty, new DoubleAnimation(MiniH / 2, d));
+        }
         if (_mode == Mode.Expanded)
         {
             RefreshExpanded();
@@ -240,14 +328,36 @@ public partial class MainWindow : Window
 
     private void PositionWindow()
     {
+        var s = AppSettings.Current;
         double screenW = SystemParameters.PrimaryScreenWidth;
-        Left = AppSettings.Current.Position switch
+        Left = s.Position switch
         {
-            "Left" => 0,
-            "Right" => screenW - Width,
+            "Left" or "SideLeft" => 0,
+            "Right" or "SideRight" => screenW - Width,
             _ => (screenW - Width) / 2,
         };
-        Top = 0;
+
+        if (_edge == Edge.Top)
+        {
+            Top = 0;
+        }
+        else
+        {
+            // Di samping: posisi naik/turun mengikuti pengaturan (0 = atas, 1 = bawah)
+            var work = SystemParameters.WorkArea;
+            double t = Math.Clamp(s.SideOffset, 0, 1);
+            Top = work.Top + (work.Height - Height) * t;
+        }
+    }
+
+    private void ApplyCorner(double r)
+    {
+        Pill.CornerRadius = _edge switch
+        {
+            Edge.Left => new CornerRadius(0, r, r, 0),
+            Edge.Right => new CornerRadius(r, 0, 0, r),
+            _ => new CornerRadius(0, 0, r, r),
+        };
     }
 
     private void OpenSettings()
@@ -257,7 +367,7 @@ public partial class MainWindow : Window
             _settingsWindow.Activate();
             return;
         }
-        _settingsWindow = new SettingsWindow(() => _notif.Status, () => _cal.Status, ReloadCalendar);
+        _settingsWindow = new SettingsWindow(() => _notif.Status, () => _cal.Status, () => _weather.Status, ReloadCalendar);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -281,6 +391,12 @@ public partial class MainWindow : Window
         var s = AppSettings.Current;
         _lastCpu = _stats.SampleCpu();
         ClockText.Text = DateTime.Now.ToString("HH:mm");
+        ClockCenterText.Text = ClockText.Text;
+        if (_tickCount % 60 == 0)
+        {
+            if (s.ShowWeather) _ = RefreshWeatherAsync();
+            ApplyEco(); // tangkap proses baru
+        }
         CpuCompact.Text = $"{Math.Round(_lastCpu * 100)}%";
 
         if (s.ShowAlerts || s.AutoOptimizeRam) CheckResourceAlerts();
@@ -365,6 +481,20 @@ public partial class MainWindow : Window
         layoutChanged |= SetVisible(InfoRow, s.ShowNetwork || showGpu || pm != null);
 
         // ---- Kalender ----
+        // ---- Cuaca ----
+        if (SetVisible(WeatherBox, s.ShowWeather && _weather.HasData)) { /* lebar header tetap */ }
+        if (_weather.HasData)
+        {
+            WeatherSymbol.Text = _weather.Symbol;
+            WeatherTemp.Text = $"{_weather.Temperature:0}°";
+            WeatherBox.ToolTip = $"{_weather.Place}: {_weather.Description}, {_weather.Temperature:0.0}°C";
+        }
+
+        // ---- Profil & efficiency ----
+        UpdateProfileButtons();
+        int eco = _eco.EcoCount;
+        EcoInfo.Text = eco > 0 ? $"· {eco} proses hemat" : "";
+
         layoutChanged |= SetVisible(CalendarRow, s.ShowCalendar && _cal.HasCalendar);
         if (CalendarRow.Visibility == Visibility.Visible) UpdateCalendarRow(now);
 
@@ -434,7 +564,8 @@ public partial class MainWindow : Window
         MiniArt.Visibility = playing && _thumbBrush != null ? Visibility.Visible : Visibility.Collapsed;
 
         Equalizer.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
-        MiniLine.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
+        // Strip selalu terlihat; warna aksen saat lagu diputar
+        MiniLine.Background = playing ? _accent : MiniIdleBrush;
         CpuCompactPanel.Visibility = !playing && s.ShowCpuCompact ? Visibility.Visible : Visibility.Collapsed;
 
         MediaTitle.Text = has ? _media.Title : "Tidak ada musik";
@@ -449,8 +580,173 @@ public partial class MainWindow : Window
         if (_accent.Color != target)
             _accent.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(target, TimeSpan.FromMilliseconds(450)));
 
-        if (_mode == Mode.Expanded && UpdateProgress() && !_inSetMode) AnimateExpandedHeight();
+        // ---- Lirik: muat saat lagu berganti ----
+        string key = has ? _media.Title + "|" + _media.Artist : "";
+        if (key != _lyricKey)
+        {
+            _lyricKey = key;
+            _lyricIndex = -2;
+            LyricText.Text = "";
+            LyricIdleText.Text = "";
+            _lyrics.Clear();
+            if (has && s.ShowLyrics) _ = LoadLyricsAsync(_media.Title, _media.Artist);
+        }
+        bool lyricsVisible = has && s.ShowLyrics && _lyrics.HasLyrics;
+        bool lyricLayout = SetVisible(LyricText, lyricsVisible);
+
+        bool progressLayout = _mode == Mode.Expanded && UpdateProgress();
+        if (_mode == Mode.Expanded && (progressLayout || lyricLayout) && !_inSetMode) AnimateExpandedHeight();
         UpdateEqualizer();
+        RefreshIdle();
+        EnsureLyricTimer();
+    }
+
+    // ------------------------------------------------------------------
+    // Lirik (subtitle)
+    // ------------------------------------------------------------------
+    private async Task LoadLyricsAsync(string title, string artist)
+    {
+        var duration = _media.GetProgress().Duration;
+        bool same = await _lyrics.LoadAsync(title, artist, duration);
+        if (!same) return;
+        _lyricIndex = -2;
+        UpdateMedia();   // tampilkan baris lirik / mode lirik
+        UpdateLyrics();
+    }
+
+    private bool LyricsActive =>
+        !_hidden && AppSettings.Current.ShowLyrics && AppSettings.Current.ShowMedia &&
+        _media.HasMedia && _media.IsPlaying && _lyrics.HasLyrics &&
+        (_mode == Mode.Lyric || _mode == Mode.Expanded);
+
+    private void EnsureLyricTimer()
+    {
+        if (LyricsActive) { if (!_lyricTimer.IsEnabled) _lyricTimer.Start(); }
+        else _lyricTimer.Stop();
+    }
+
+    private void UpdateLyrics()
+    {
+        if (!LyricsActive)
+        {
+            _lyricTimer.Stop();
+            return;
+        }
+
+        var (pos, _) = _media.GetProgress();
+        int i = _lyrics.IndexAt(pos + TimeSpan.FromMilliseconds(200));
+        if (i == _lyricIndex) return;
+        _lyricIndex = i;
+
+        var lines = _lyrics.Current!;
+        string text = i < 0 ? "♪" : (lines[i].Text.Length > 0 ? lines[i].Text : "♪");
+        LyricText.Text = text;
+        LyricIdleText.Text = text;
+        LyricText.Foreground = _accent;
+
+        if (_mode == Mode.Lyric)
+        {
+            LyricBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.3, 1, TimeSpan.FromMilliseconds(220)));
+            Pill.BeginAnimation(WidthProperty, new DoubleAnimation(LyricWidth(), TimeSpan.FromMilliseconds(260))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            });
+        }
+    }
+
+    private double LyricWidth()
+    {
+        LyricIdleText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Clamp(LyricIdleText.DesiredSize.Width + 40, 160, 480);
+    }
+
+    /// <summary>Saat diam, pindah ke mode diam yang benar (mini / pil / lirik).</summary>
+    private void RefreshIdle()
+    {
+        if (!IsLoaded || _hover || !IsIdle) return;
+        var target = IdleMode();
+        if (_mode != target) SetMode(target);
+    }
+
+    // ------------------------------------------------------------------
+    // Cuaca
+    // ------------------------------------------------------------------
+    private async Task RefreshWeatherAsync()
+    {
+        if (!AppSettings.Current.ShowWeather) return;
+        if (await _weather.RefreshIfNeededAsync() && _mode == Mode.Expanded) RefreshExpanded();
+    }
+
+    // ------------------------------------------------------------------
+    // Efficiency mode & profil
+    // ------------------------------------------------------------------
+    private async void ApplyEco()
+    {
+        if (_ecoBusy) return;
+        _ecoBusy = true;
+        try
+        {
+            var s = AppSettings.Current;
+            var names = s.EcoAuto
+                ? EfficiencyService.ParseList(s.EcoApps)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (s.ActiveProfile == "Game") names.UnionWith(EfficiencyService.ParseList(s.GameEcoApps));
+            await Task.Run(() => _eco.Apply(names));
+        }
+        catch { }
+        finally
+        {
+            _ecoBusy = false;
+        }
+    }
+
+    private void UpdateProfileButtons()
+    {
+        string active = AppSettings.Current.ActiveProfile;
+        foreach (var btn in new[] { ProfNormal, ProfWork, ProfGame })
+        {
+            bool sel = string.Equals(btn.Tag as string, active, StringComparison.OrdinalIgnoreCase);
+            btn.Background = sel ? SegSelected : Brushes.Transparent;
+            btn.Foreground = sel ? Brushes.White : DimBrush;
+        }
+    }
+
+    private async void Profile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string profile) return;
+        var s = AppSettings.Current;
+        s.ActiveProfile = profile;
+        AppSettings.Save();
+        UpdateProfileButtons();
+
+        switch (profile)
+        {
+            case "Kerja":
+            {
+                var apps = EfficiencyService.ParseList(s.NonWorkApps);
+                int closed = await Task.Run(() => apps.Sum(n => Optimizer.Kill(n)));
+                HardwareMonitor.SetPowerMode(PowerMode.Balanced);
+                ApplyEco();
+                ShowStatus("\uE821", "Profil", "Mode Kerja aktif",
+                    closed > 0 ? $"{closed} proses non-kerja ditutup · mode daya Seimbang" : "Mode daya Seimbang");
+                await Task.Delay(1500);
+                await RunOptimizeAsync();
+                break;
+            }
+            case "Game":
+                HardwareMonitor.SetPowerMode(PowerMode.Performance);
+                ApplyEco();
+                ShowStatus("\uE7FC", "Profil", "Mode Game aktif", "Aplikasi kerja dihemat · mode daya Performa");
+                await Task.Delay(1500);
+                await RunOptimizeAsync();
+                break;
+            default:
+                HardwareMonitor.SetPowerMode(PowerMode.Balanced);
+                ApplyEco();
+                ShowStatus("\uE80F", "Profil", "Mode Normal", "Semua aplikasi berjalan normal");
+                break;
+        }
+        if (_mode == Mode.Expanded) RefreshExpanded();
     }
 
     private void UpdateEqualizer()
@@ -700,6 +996,7 @@ public partial class MainWindow : Window
         _mode = m;
 
         MiniContent.Visibility = m == Mode.Mini ? Visibility.Visible : Visibility.Collapsed;
+        LyricBar.Visibility = m == Mode.Lyric ? Visibility.Visible : Visibility.Collapsed;
         Compact.Visibility = m == Mode.Compact ? Visibility.Visible : Visibility.Collapsed;
         Osd.Visibility = m == Mode.Osd ? Visibility.Visible : Visibility.Collapsed;
         Notify.Visibility = m == Mode.Notify ? Visibility.Visible : Visibility.Collapsed;
@@ -718,7 +1015,9 @@ public partial class MainWindow : Window
             Mode.Expanded => (ExpandedW, MeasureExpanded(), 30.0),
             Mode.Notify => (NotifyW, NotifyH, 26.0),
             Mode.Osd => (OsdW, OsdH, 20.0),
-            Mode.Mini => (MiniW, MiniH, 3.0),
+            Mode.Lyric => (LyricWidth(), 32.0, 16.0),
+            Mode.Mini when _edge != Edge.Top => (MiniH, MiniW, MiniH / 2), // garis tegak di samping
+            Mode.Mini => (MiniW, MiniH, MiniH / 2),
             _ => (CompactW, CompactH, 17.0),
         };
 
@@ -738,6 +1037,7 @@ public partial class MainWindow : Window
             Mode.Notify => Notify,
             Mode.Osd => Osd,
             Mode.Mini => MiniContent,
+            Mode.Lyric => LyricBar,
             _ => Compact,
         };
         var fadeDur = TimeSpan.FromMilliseconds(grow ? 260 : 180);
@@ -747,9 +1047,10 @@ public partial class MainWindow : Window
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
 
-        if (m is Mode.Compact or Mode.Mini) { _trim.Stop(); _trim.Start(); }
-        _enterDelay.Interval = TimeSpan.FromMilliseconds(m == Mode.Mini ? 350 : 140);
+        if (m is Mode.Compact or Mode.Mini or Mode.Lyric) { _trim.Stop(); _trim.Start(); }
+        _enterDelay.Interval = TimeSpan.FromMilliseconds(m is Mode.Mini or Mode.Lyric ? 350 : 140);
         UpdateEqualizer();
+        EnsureLyricTimer();
         _inSetMode = false;
     }
 
@@ -953,10 +1254,12 @@ public partial class MainWindow : Window
         OptimizeButton.IsEnabled = false;
         try
         {
-            ShowStatus("\uE945", "Optimasi RAM", "Mengoptimasi RAM…", "Merapikan memori aplikasi yang menganggur");
-            var r = await Task.Run(() => Optimizer.TrimAll(_stats));
+            ShowStatus("\uE945", "Optimasi RAM", "Mengoptimasi RAM…",
+                Optimizer.IsAdmin ? "Mode dalam (admin): semua proses + cache sistem" : "Merapikan memori semua aplikasi");
+            var r = await Task.Run(() => Optimizer.TrimAll(_stats, deep: true));
             string title = r.FreedGb >= 0.05 ? $"{r.FreedGb:0.0} GB RAM dilepas" : "RAM sudah optimal";
-            string body = $"Sekarang {r.UsedGb:0.0}/{r.TotalGb:0} GB · {r.Count} aplikasi dirapikan";
+            string body = $"Sekarang {r.UsedGb:0.0}/{r.TotalGb:0} GB · {r.Count} proses dirapikan";
+            if (!Optimizer.IsAdmin) body += " · nyalakan mode admin untuk hasil maksimal";
             ShowStatus("\uE73E", "Optimasi RAM", title, body);
         }
         catch
@@ -976,7 +1279,7 @@ public partial class MainWindow : Window
         try
         {
             int threshold = Math.Clamp(AppSettings.Current.AutoOptimizeThreshold, 20, 95);
-            var r = await Task.Run(() => Optimizer.TrimAll(_stats));
+            var r = await Task.Run(() => Optimizer.TrimAll(_stats, deep: false));
             double after = r.TotalGb > 0 ? r.UsedGb / r.TotalGb * 100 : 0;
 
             if (after < threshold)
@@ -1037,6 +1340,7 @@ public partial class MainWindow : Window
         if (_winHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(_winHook);
         _vb.Dispose();
         _hw.Dispose();
+        try { _eco.RestoreAll(); } catch { }
         _tray?.Dispose();
         AppSettings.Save();
         Application.Current.Shutdown();
@@ -1046,9 +1350,16 @@ public partial class MainWindow : Window
     // Helper
     // ------------------------------------------------------------------
     /// <summary>Mode diam: garis tipis (auto-hide) atau pil kecil.</summary>
-    private static Mode IdleMode() => AppSettings.Current.AutoHide ? Mode.Mini : Mode.Compact;
+    private Mode IdleMode()
+    {
+        var s = AppSettings.Current;
+        if (s.ShowMedia && s.ShowLyrics && s.LyricsInIdle &&
+            _media.HasMedia && _media.IsPlaying && _lyrics.HasLyrics)
+            return Mode.Lyric;
+        return s.AutoHide ? Mode.Mini : Mode.Compact;
+    }
 
-    private bool IsIdle => _mode is Mode.Mini or Mode.Compact;
+    private bool IsIdle => _mode is Mode.Mini or Mode.Compact or Mode.Lyric;
 
     /// <summary>Atur visibilitas; true jika berubah.</summary>
     private static bool SetVisible(UIElement el, bool visible)

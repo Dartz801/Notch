@@ -20,13 +20,15 @@ public partial class SettingsWindow : Window
     private readonly DispatcherTimer _status = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Func<string> _notifStatus;
     private readonly Func<string> _calStatus;
+    private readonly Func<string> _weatherStatus;
     private readonly Action _reloadCalendar;
     private bool _loading = true;
 
-    public SettingsWindow(Func<string> notifStatus, Func<string> calStatus, Action reloadCalendar)
+    public SettingsWindow(Func<string> notifStatus, Func<string> calStatus, Func<string> weatherStatus, Action reloadCalendar)
     {
         _notifStatus = notifStatus;
         _calStatus = calStatus;
+        _weatherStatus = weatherStatus;
         _reloadCalendar = reloadCalendar;
 
         InitializeComponent();
@@ -38,7 +40,12 @@ public partial class SettingsWindow : Window
         var s = AppSettings.Current;
         PosLeft.IsChecked = s.Position == "Left";
         PosRight.IsChecked = s.Position == "Right";
-        PosCenter.IsChecked = s.Position != "Left" && s.Position != "Right";
+        PosSideLeft.IsChecked = s.Position == "SideLeft";
+        PosSideRight.IsChecked = s.Position == "SideRight";
+        PosCenter.IsChecked = s.Position is not ("Left" or "Right" or "SideLeft" or "SideRight");
+        UpdateSideUi();
+        AdminBox.IsChecked = s.RunAsAdmin;
+        UpdateAdminHint();
         AccentCover.IsChecked = s.AccentFromCover;
         AccentFixed.IsChecked = !s.AccentFromCover;
         BuildSwatches();
@@ -69,6 +76,7 @@ public partial class SettingsWindow : Window
     {
         NotifStatus.Text = "Status: " + _notifStatus();
         CalStatus.Text = _calStatus();
+        WeatherStatus.Text = _weatherStatus();
     }
 
     private void BuildSwatches()
@@ -105,10 +113,62 @@ public partial class SettingsWindow : Window
 
     private void Pos_Checked(object sender, RoutedEventArgs e)
     {
-        string pos = sender == PosLeft ? "Left" : sender == PosRight ? "Right" : "Center";
+        string pos = sender == PosLeft ? "Left"
+                   : sender == PosRight ? "Right"
+                   : sender == PosSideLeft ? "SideLeft"
+                   : sender == PosSideRight ? "SideRight"
+                   : "Center";
         if (AppSettings.Current.Position == pos) return;
         AppSettings.Current.Position = pos;
+        UpdateSideUi();
         OnChanged();
+    }
+
+    private void AdminBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool on = AdminBox.IsChecked == true;
+        AppSettings.Current.RunAsAdmin = on;
+        AppSettings.Save();
+        UpdateAdminHint();
+
+        if (on && !Optimizer.IsAdmin)
+        {
+            // Buka ulang Notch sebagai admin (Windows akan menampilkan dialog UAC)
+            if (Application.Current is App app) app.RestartAsAdmin();
+            UpdateAdminHint();
+        }
+    }
+
+    private void UpdateAdminHint()
+    {
+        bool admin = Optimizer.IsAdmin;
+        bool want = AppSettings.Current.RunAsAdmin;
+        AdminHint.Text = admin && want
+            ? "Aktif. Tombol ⚡ membersihkan semua proses termasuk sistem + cache memori, seperti Advanced SystemCare. Autostart memakai Task Scheduler sehingga tidak ada dialog UAC tiap login."
+            : admin && !want
+                ? "Notch masih berjalan sebagai admin; berlaku normal setelah Notch dibuka ulang."
+                : want
+                    ? "Izin admin ditolak di dialog UAC. Coba lagi dengan mematikan lalu menyalakan opsi ini."
+                    : "Tanpa admin, hanya aplikasi milikmu yang bisa dirapikan (hasil lebih kecil).";
+    }
+
+    private void UpdateSideUi()
+    {
+        if (SidePanel == null) return;
+        bool side = AppSettings.Current.Position is "SideLeft" or "SideRight";
+        SidePanel.IsEnabled = side;
+        SidePanel.Opacity = side ? 1 : 0.4;
+        UpdateSideText();
+    }
+
+    private void SideSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateSideText();
+
+    private void UpdateSideText()
+    {
+        if (SideOffsetText == null || SideSlider == null) return;
+        double v = SideSlider.Value;
+        SideOffsetText.Text = v <= 0.15 ? "Atas" : v >= 0.85 ? "Bawah" : v is > 0.4 and < 0.6 ? "Tengah" : $"{v:P0}";
     }
 
     private void Accent_Checked(object sender, RoutedEventArgs e)
