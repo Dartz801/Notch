@@ -14,11 +14,12 @@ public sealed class AppSettings
     // ---- Tampilan ----
     public string Position { get; set; } = "Center";   // Left / Center / Right (atas), SideLeft / SideRight (samping)
     public double SideOffset { get; set; } = 0.5;       // posisi naik/turun saat di samping (0 = atas, 1 = bawah)
-    public double Scale { get; set; } = 1.0;           // 0.8 .. 1.4
+    public double Scale { get; set; } = 1.0;           // 0.5 .. 2.0
     public double NotchOpacity { get; set; } = 0.98;   // 0.6 .. 1.0
     public bool AutoHide { get; set; } = true;          // mengecil jadi garis tipis saat tidak dipakai
     public double MiniLength { get; set; } = 180;       // panjang garis mini (px)
     public double MiniThickness { get; set; } = 10;     // tebal garis mini (px)
+    public double ExpandedWidth { get; set; } = 460;    // lebar notch saat dibuka (px)
     public bool ClockCenter { get; set; } = true;       // jam di tengah pada mode pil
 
     // ---- Warna ----
@@ -30,11 +31,14 @@ public sealed class AppSettings
     public bool ShowMedia { get; set; } = true;
     public bool ShowLyrics { get; set; } = true;        // lirik lagu (subtitle)
     public bool LyricsInIdle { get; set; } = true;      // tampilkan baris lirik di notch saat diam
+    public bool LyricsRomaji { get; set; } = true;      // lirik Jepang ditampilkan dalam huruf latin
+    public bool LyricsApprox { get; set; } = true;      // lirik tanpa timing tetap ditampilkan (perkiraan)
     public bool ShowNotifications { get; set; } = true;
     public bool NotifyChatOnly { get; set; } = false;
     public bool ShowAlerts { get; set; } = true;
     public bool AutoOptimizeRam { get; set; } = true;
-    public bool RunAsAdmin { get; set; } = false;          // optimasi RAM tingkat sistem (seperti ASC)
+    public bool RunAsAdmin { get; set; } = false;
+    public bool AutoUpdate { get; set; } = true;           // pasang update otomatis dari GitHub          // optimasi RAM tingkat sistem (seperti ASC)
     public int AutoOptimizeThreshold { get; set; } = 30; // persen
     public bool ShowTemps { get; set; } = true;
     public bool GpuTempOnlyOnAc { get; set; } = true;

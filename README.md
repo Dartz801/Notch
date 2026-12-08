@@ -2,10 +2,10 @@
 
 Pil hitam ala Dynamic Island di tengah atas layar. Ringan: satu timer per detik, sisanya berbasis event Windows.
 
-## Fitur (v1.7)
+## Fitur (v1.8)
 - **Mode mini (auto-hide, default)**: notch mengecil jadi garis tipis agar tab browser bisa diklik. Dorong kursor ke tepi atas & tahan ±0,35 dtk untuk membuka. Ukuran garis bisa diatur (default 180×10 px); strip menyala warna aksen saat lagu diputar.
 - **Mode kecil** (jika auto-hide dimatikan): jam + CPU %. Saat lagu diputar: mini cover + equalizer.
-- **Lirik lagu (subtitle)**: baris lirik berjalan mengikuti lagu (data LRCLIB). Saat diam notch menampilkan baris lirik yang sedang dinyanyikan; saat dibuka tampil di bawah progress lagu.
+- **Lirik lagu (subtitle)**: baris lirik berjalan mengikuti lagu (sumber: LRCLIB, lalu NetEase Cloud Music; lirik tanpa timing tetap tampil dengan waktu perkiraan). Lirik Jepang bisa tampil dalam **romaji** (kanji dibaca lewat IME Jepang Windows). Saat diam notch menampilkan baris lirik yang sedang dinyanyikan; saat dibuka tampil di bawah progress lagu.
 - **Cuaca**: suhu & kondisi di mode lebar (Open-Meteo; kota bisa diatur atau otomatis).
 - **Efficiency mode otomatis**: aplikasi latar belakang (default: Telegram, Discord, Steam, HoYoPlay, Epic) dibuat hemat CPU saat tidak dipakai, normal lagi saat dibuka.
 - **Profil Normal / Kerja / Game** (satu klik di notch): Kerja = tutup aplikasi non-kerja + mode Seimbang + optimasi RAM; Game = Opera & Telegram dihemat + mode Performa + optimasi RAM.
@@ -22,11 +22,20 @@ Pil hitam ala Dynamic Island di tengah atas layar. Ringan: satu timer per detik,
 - Sembunyi otomatis saat game/video layar penuh.
 
 ## Optimasi
+- Jendela Notch selalu dipaskan ke ukuran pil (bukan area transparan besar) → jauh lebih ringan digambar Windows.
+- Animasi maksimal 40 fps; Notch berjalan dengan prioritas rendah.
+- Suhu (WMI) dibaca tiap ±8 detik saja saat terbuka; notifikasi dicek tiap 3 detik; efficiency mode hanya dicek saat aplikasi aktif berganti.
 - Satu timer (2 dtk saat kecil, 1 dtk saat lebar); berhenti total saat layar penuh.
 - Suhu, jaringan, mode daya hanya dibaca saat notch terbuka. Suhu GPU default hanya saat dicas (supaya GPU tidak terbangun saat pakai baterai).
 - Pencarian proses terberat hanya jalan saat CPU/RAM memang tinggi.
 - Musik, volume, kecerahan, baterai, jaringan, jendela aktif: event dari Windows.
 - ReadyToRun, GC hemat memori, working set dirapikan setelah notch mengecil.
+
+## Update otomatis
+Setiap build membuat GitHub Release `vX.Y.Z` berisi installer. Notch mengecek rilis terbaru 30 detik setelah dibuka lalu tiap 6 jam: muncul tombol **Update** di notch, atau langsung terpasang jika *Update otomatis* menyala (Pengaturan › Update). **Naikkan `<Version>` di NotchApp.csproj setiap rilis baru.**
+
+## Installer
+GitHub Actions membuat **Notch-Setup-x.y.z.exe** (artifact *Notch-Setup*): pasang ke `%LOCALAPPDATA%\Programs\Notch` tanpa admin, shortcut Start Menu, opsi jalan otomatis & ikon Desktop, uninstall lewat Settings › Apps. Versi tanpa install ada di artifact *Notch-portable*.
 
 ## Build lewat GitHub Actions
 1. Buat repo baru di GitHub (misal `notch`), lalu dari folder ini:

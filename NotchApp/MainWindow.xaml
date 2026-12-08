@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Notch"
-        Width="520" Height="400"
+        Width="234" Height="38"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         FontFamily="Segoe UI Variable Text, Segoe UI"
@@ -15,8 +15,8 @@
         <SolidColorBrush x:Key="Track" Color="#24FFFFFF"/>
     </Window.Resources>
 
-    <!-- Root diperbesar/diperkecil lewat pengaturan "Ukuran" -->
-    <Grid x:Name="Root" Width="520" Height="400" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <!-- Root diperbesar/diperkecil lewat pengaturan "Ukuran". Jendela selalu dipaskan ke ukuran pil. -->
+    <Grid x:Name="Root">
         <Grid.LayoutTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Grid.LayoutTransform>
 
         <!-- Area di luar pil transparan penuh: klik tembus ke jendela di belakangnya -->

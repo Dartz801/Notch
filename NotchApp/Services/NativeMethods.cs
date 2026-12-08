@@ -68,6 +68,27 @@ internal static class NativeMethods
         catch { }
     }
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    private const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_NOOWNERZORDER = 0x0200;
+
+    /// <summary>Pindah + ubah ukuran jendela sekaligus (piksel fisik).</summary>
+    public static void MoveWindow(IntPtr hwnd, double x, double y, double w, double h)
+    {
+        SetWindowPos(hwnd, IntPtr.Zero, (int)Math.Round(x), (int)Math.Round(y),
+            (int)Math.Ceiling(w), (int)Math.Ceiling(h), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+
+    public static int ForegroundProcessId()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out int pid);
+        return pid;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int processId);
+
     private static readonly StringBuilder ClassBuf = new(64);
 
     public static void MakeNotchWindow(IntPtr hwnd)

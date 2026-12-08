@@ -12,6 +12,19 @@ public partial class App : Application
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
+        // Hemat CPU: semua animasi maksimal 40 fps (bawaan WPF 60 fps)
+        try
+        {
+            System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
+                typeof(System.Windows.Media.Animation.Timeline),
+                new FrameworkPropertyMetadata { DefaultValue = 40 });
+        }
+        catch { }
+
+        // Notch mengalah ke aplikasi lain saat CPU sibuk
+        try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; }
+        catch { }
+
         // Pengaturan "Jalankan sebagai administrator": minta izin UAC sekali saat mulai
         bool alreadyTried = e.Args.Contains("--elevated");
         if (AppSettings.Current.RunAsAdmin && !Optimizer.IsAdmin && !alreadyTried)

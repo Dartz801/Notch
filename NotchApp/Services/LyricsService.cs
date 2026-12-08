@@ -32,10 +32,11 @@ internal sealed class LyricsService
     }
 
     /// <summary>Muat lirik untuk lagu ini. Kembalikan true jika lagu masih sama saat selesai.</summary>
-    public async Task<bool> LoadAsync(string title, string artist, TimeSpan duration)
+    public async Task<bool> LoadAsync(string title, string artist, TimeSpan duration,
+        bool preferRomaji = true, bool allowApprox = true)
     {
         var (t, a) = Clean(title, artist);
-        string key = (a + "|" + t).ToLowerInvariant();
+        string key = (a + "|" + t + "|" + preferRomaji + allowApprox).ToLowerInvariant();
         _currentKey = key;
 
         if (_cache.TryGetValue(key, out var cached))
@@ -48,7 +49,7 @@ internal sealed class LyricsService
         List<Line>? lines = null;
         try
         {
-            lines = await FetchAsync(t, a, duration);
+            lines = await FetchAsync(t, a, duration, preferRomaji, allowApprox);
         }
         catch
         {
@@ -61,6 +62,14 @@ internal sealed class LyricsService
         if (_currentKey != key) return false; // lagu sudah berganti
         Current = lines;
         return true;
+    }
+
+    /// <summary>Ubah lirik Jepang yang sedang aktif ke romaji (panggil dari thread UI).</summary>
+    public void ApplyRomaji()
+    {
+        var lines = Current;
+        if (lines == null || !lines.Any(l => Romaji.HasJapanese(l.Text))) return;
+        Current = lines.Select(l => l with { Text = Romaji.ToRomaji(l.Text) }).ToList();
     }
 
     public void Clear()
@@ -85,29 +94,167 @@ internal sealed class LyricsService
     }
 
     // ------------------------------------------------------------------
-    private static async Task<List<Line>?> FetchAsync(string title, string artist, TimeSpan duration)
+    /// <summary>
+    /// Urutan sumber: LRCLIB (tepat) → LRCLIB (cari) → NetEase Cloud Music →
+    /// lirik tanpa timing yang dibagi rata sepanjang lagu (perkiraan).
+    /// </summary>
+    private static async Task<List<Line>?> FetchAsync(string title, string artist, TimeSpan duration,
+        bool preferRomaji, bool allowApprox)
     {
         if (title.Length == 0) return null;
+        string? plain = null;
 
-        // 1) Pencarian tepat (judul + artis [+ durasi])
+        // 1) LRCLIB: pencarian tepat (judul + artis [+ durasi])
         if (artist.Length > 0)
         {
-            string url = "https://lrclib.net/api/get?track_name=" + Uri.EscapeDataString(title) +
-                         "&artist_name=" + Uri.EscapeDataString(artist);
-            if (duration.TotalSeconds > 5) url += "&duration=" + (int)Math.Round(duration.TotalSeconds);
-
-            using var resp = await Http.GetAsync(url);
-            if (resp.IsSuccessStatusCode)
+            try
             {
-                using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-                var lines = ParseLrc(GetString(doc.RootElement, "syncedLyrics"));
-                if (lines != null) return lines;
+                string url = "https://lrclib.net/api/get?track_name=" + Uri.EscapeDataString(title) +
+                             "&artist_name=" + Uri.EscapeDataString(artist);
+                if (duration.TotalSeconds > 5) url += "&duration=" + (int)Math.Round(duration.TotalSeconds);
+
+                using var resp = await Http.GetAsync(url);
+                if (resp.IsSuccessStatusCode)
+                {
+                    using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+                    var lines = ParseLrc(GetString(doc.RootElement, "syncedLyrics"));
+                    if (lines != null) return lines;
+                    plain ??= GetString(doc.RootElement, "plainLyrics");
+                }
             }
+            catch { }
         }
 
-        // 2) Pencarian bebas, pilih yang punya lirik tersinkron & durasi paling mirip
-        string q = Uri.EscapeDataString((artist + " " + title).Trim());
-        string json = await Http.GetStringAsync("https://lrclib.net/api/search?q=" + q);
+        // 2) LRCLIB: pencarian bebas (artis + judul), lalu judul saja
+        try
+        {
+            var found = await SearchAsync((artist + " " + title).Trim(), duration, 8);
+            if (found == null && artist.Length > 0) found = await SearchAsync(title, duration, 4);
+            if (found != null) return found;
+        }
+        catch { }
+
+        // 3) NetEase Cloud Music: koleksi besar (Jepang/anime/Korea/Mandarin/barat), ada romaji
+        try
+        {
+            var ne = await NetEaseAsync(title, artist, duration, preferRomaji);
+            if (ne != null) return ne;
+        }
+        catch { }
+
+        // 4) Lirik tanpa timing → dibagi rata (perkiraan)
+        if (allowApprox)
+        {
+            try
+            {
+                plain ??= await PlainSearchAsync((artist + " " + title).Trim(), duration);
+                var approx = Approximate(plain, duration);
+                if (approx != null) return approx;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // NetEase Cloud Music (API publik tidak resmi)
+    // ------------------------------------------------------------------
+    private static readonly HttpClient NetEase = CreateNetEaseClient();
+
+    private static HttpClient CreateNetEaseClient()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36");
+        c.DefaultRequestHeaders.Referrer = new Uri("https://music.163.com/");
+        return c;
+    }
+
+    private static async Task<List<Line>?> NetEaseAsync(string title, string artist, TimeSpan duration, bool preferRomaji)
+    {
+        string q = Uri.EscapeDataString((title + " " + artist).Trim());
+        string json = await NetEase.GetStringAsync($"https://music.163.com/api/search/get/web?s={q}&type=1&limit=10&offset=0");
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("result", out var result) ||
+            !result.TryGetProperty("songs", out var songs) || songs.ValueKind != JsonValueKind.Array)
+            return null;
+
+        long bestId = 0;
+        double bestScore = double.MaxValue;
+        foreach (var song in songs.EnumerateArray())
+        {
+            if (!song.TryGetProperty("id", out var idEl)) continue;
+            double score = 0;
+            if (duration.TotalSeconds > 5 && song.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number)
+            {
+                double diff = Math.Abs(d.GetDouble() / 1000.0 - duration.TotalSeconds);
+                if (diff > 6) continue; // durasi beda jauh: kemungkinan lagu lain
+                score += diff;
+            }
+            string name = GetString(song, "name") ?? "";
+            if (!name.Contains(title, StringComparison.OrdinalIgnoreCase) &&
+                !title.Contains(name, StringComparison.OrdinalIgnoreCase))
+                score += 20;
+            if (score < bestScore) { bestScore = score; bestId = idEl.GetInt64(); }
+        }
+        if (bestId == 0 || (duration.TotalSeconds <= 5 && bestScore >= 20)) return null;
+
+        string lj = await NetEase.GetStringAsync($"https://music.163.com/api/song/lyric?id={bestId}&lv=1&kv=1&tv=-1&rv=-1");
+        using var ldoc = JsonDocument.Parse(lj);
+        var root = ldoc.RootElement;
+
+        if (preferRomaji)
+        {
+            var roma = ParseLrc(NestedLyric(root, "romalrc"));
+            if (roma != null && roma.Count > 3) return roma;
+        }
+        return ParseLrc(NestedLyric(root, "lrc"));
+    }
+
+    private static string? NestedLyric(JsonElement root, string name)
+        => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var o) ? GetString(o, "lyric") : null;
+
+    // ------------------------------------------------------------------
+    // Lirik tanpa timing (perkiraan)
+    // ------------------------------------------------------------------
+    private static async Task<string?> PlainSearchAsync(string query, TimeSpan duration)
+    {
+        if (query.Length == 0) return null;
+        string json = await Http.GetStringAsync("https://lrclib.net/api/search?q=" + Uri.EscapeDataString(query));
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+        foreach (var item in doc.RootElement.EnumerateArray())
+        {
+            string? plain = GetString(item, "plainLyrics");
+            if (string.IsNullOrWhiteSpace(plain)) continue;
+            if (duration.TotalSeconds > 5 && item.TryGetProperty("duration", out var d) &&
+                d.ValueKind == JsonValueKind.Number && Math.Abs(d.GetDouble() - duration.TotalSeconds) > 8)
+                continue;
+            return plain;
+        }
+        return null;
+    }
+
+    private static List<Line>? Approximate(string? plain, TimeSpan duration)
+    {
+        if (string.IsNullOrWhiteSpace(plain) || duration.TotalSeconds < 30) return null;
+        var texts = plain.Replace("\r", "").Split('\n')
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToList();
+        if (texts.Count == 0) return null;
+
+        // Intro ±8%, outro ±7%: sisanya dibagi rata
+        double start = duration.TotalSeconds * 0.08;
+        double span = duration.TotalSeconds * 0.85;
+        double step = span / texts.Count;
+        return texts.Select((t, i) => new Line(TimeSpan.FromSeconds(start + i * step), t)).ToList();
+    }
+
+    private static async Task<List<Line>?> SearchAsync(string query, TimeSpan duration, double maxDiff)
+    {
+        if (query.Length == 0) return null;
+        string json = await Http.GetStringAsync("https://lrclib.net/api/search?q=" + Uri.EscapeDataString(query));
         using var sdoc = JsonDocument.Parse(json);
         if (sdoc.RootElement.ValueKind != JsonValueKind.Array) return null;
 
@@ -122,7 +269,7 @@ internal sealed class LyricsService
             if (diff < bestDiff) { bestDiff = diff; best = item; }
         }
 
-        if (best == null || (duration.TotalSeconds > 5 && bestDiff > 8)) return null;
+        if (best == null || (duration.TotalSeconds > 5 && bestDiff > maxDiff)) return null;
         return ParseLrc(GetString(best.Value, "syncedLyrics"));
     }
 
@@ -130,6 +277,10 @@ internal sealed class LyricsService
         => el.ValueKind == JsonValueKind.Object && el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString()
             : null;
+
+    private static readonly Regex Credit = new(
+        @"^(作词|作曲|编曲|制作人|混音|母带|和声|吉他|贝斯|鼓|弦乐|录音|监制|出品|发行|词|曲|Lyricist|Composer|Arranger|Producer|Lyrics by|Music by)\s*[:：]",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex TimeTag = new(@"\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]", RegexOptions.Compiled);
 
@@ -139,9 +290,11 @@ internal sealed class LyricsService
         var list = new List<Line>();
         foreach (var raw in lrc.Split('\n'))
         {
+            if (raw.TrimStart().StartsWith("{")) continue; // baris kredit format JSON (NetEase)
             var matches = TimeTag.Matches(raw);
             if (matches.Count == 0) continue;
             string text = TimeTag.Replace(raw, "").Trim();
+            if (Credit.IsMatch(text)) continue;             // "作词 : …", "Composer: …"
             foreach (Match m in matches)
             {
                 int min = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);

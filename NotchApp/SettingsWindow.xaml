@@ -2,250 +2,821 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Pengaturan Notch"
-        Width="480" Height="700" MinHeight="400"
+        Icon="pack://application:,,,/logo.png"
+        Width="820" Height="640" MinWidth="700" MinHeight="480"
         WindowStartupLocation="CenterScreen"
-        Background="#FF141414" Foreground="White"
+        Background="#FF111113" Foreground="White"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
-        UseLayoutRounding="True">
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
 
     <Window.Resources>
+        <SolidColorBrush x:Key="Accent" Color="#FF4ADE80"/>
         <SolidColorBrush x:Key="Muted" Color="#FF9CA3AF"/>
+        <SolidColorBrush x:Key="CardBg" Color="#FF1B1B1F"/>
+        <SolidColorBrush x:Key="FieldBg" Color="#FF26262B"/>
+        <SolidColorBrush x:Key="Line" Color="#FF34343B"/>
 
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Margin" Value="0,5"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
-        <Style TargetType="RadioButton">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Margin" Value="0,4,18,4"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Style x:Key="RowDesc" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
         </Style>
-        <Style x:Key="Section" TargetType="TextBlock">
+        <Style x:Key="ValueText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="MinWidth" Value="44"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+        </Style>
+        <Style x:Key="GroupHeader" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-            <Setter Property="Margin" Value="4,18,0,6"/>
-        </Style>
-        <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="4,20,0,8"/>
         </Style>
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="#FF1F1F1F"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="Background" Value="{StaticResource CardBg}"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="BorderBrush" Value="#10FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
         </Style>
-        <Style TargetType="Button">
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="Background" Value="#FF2D2D2D"/>
+
+        <!-- Saklar on/off -->
+        <Style x:Key="Toggle" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="12,6">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track" Width="42" Height="24" CornerRadius="12" Background="#FF3A3A42">
+                            <Ellipse x:Name="Knob" Width="18" Height="18" Fill="#FFE5E5EA"
+                                     HorizontalAlignment="Left" Margin="3,0,0,0"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="#FF3A3A3A"/>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="#FF0B0B0D"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Pilihan berbentuk chip -->
+        <Style x:Key="Chip" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bg" Background="{StaticResource FieldBg}" CornerRadius="16" Padding="14,6"
+                                BorderBrush="{StaticResource Line}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#FF303036"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter Property="Foreground" Value="#FF0B0B0D"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Menu kiri -->
+        <Style x:Key="NavItem" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#FFCFCFD6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="8" Padding="12,9">
+                            <Grid>
+                                <Border x:Name="Bar" Width="3" CornerRadius="1.5" HorizontalAlignment="Left"
+                                        Margin="-12,2,0,2" Background="{StaticResource Accent}" Visibility="Collapsed"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#22FFFFFF"/>
+                                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Tombol -->
+        <Style x:Key="Secondary" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="{StaticResource FieldBg}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="14,7"
+                                BorderBrush="{StaticResource Line}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Secondary}">
+            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="Foreground" Value="#FF0B0B0D"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+
+        <!-- Kotak teks -->
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource FieldBg}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="CaretBrush" Value="White"/>
+            <Setter Property="SelectionBrush" Value="{StaticResource Accent}"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8"
+                                BorderBrush="{StaticResource Line}" BorderThickness="1">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="NumBox" TargetType="TextBox" BasedOn="{StaticResource Field}">
+            <Setter Property="Width" Value="64"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+        </Style>
+
+        <!-- Slider -->
+        <Style x:Key="SliderFill" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SliderThumb" TargetType="Thumb">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Ellipse x:Name="Dot" Width="16" Height="16" Fill="White" Stroke="{StaticResource Accent}" StrokeThickness="2"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Dot" Property="Width" Value="18"/>
+                                <Setter TargetName="Dot" Property="Height" Value="18"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Slider">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="22">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderFill}" Background="{StaticResource Accent}"
+                                                  Command="Slider.DecreaseLarge"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource SliderFill}" Background="#FF34343B"
+                                                  Command="Slider.IncreaseLarge"/>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SliderThumb}"/>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <ControlTemplate x:Key="SwatchTemplate" TargetType="Button">
-            <Border Background="{TemplateBinding Background}" CornerRadius="13"
+            <Border Background="{TemplateBinding Background}" CornerRadius="14"
                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
         </ControlTemplate>
     </Window.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="20,14,20,24">
-            <TextBlock Text="Notch" FontSize="24" FontWeight="SemiBold"/>
-            <TextBlock Text="Perubahan langsung diterapkan dan disimpan otomatis." Style="{StaticResource Hint}"/>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="220"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
-            <!-- ============ TAMPILAN ============ -->
-            <TextBlock Text="TAMPILAN" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <CheckBox Content="Sembunyikan otomatis (mode mini)" Margin="0,0,0,2"
-                              IsChecked="{Binding AutoHide, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="22,0,0,10"
-                               Text="Notch mengecil jadi garis tipis agar tidak menghalangi tab browser. Dorong kursor ke tepi atas layar dan tahan sebentar untuk membuka."/>
-                    <StackPanel Margin="22,0,0,12">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
-                                       Text="{Binding Value, ElementName=MiniLenSlider, StringFormat={}{0:0} px}"/>
-                            <TextBlock Text="Panjang garis mini"/>
-                        </DockPanel>
-                        <Slider x:Name="MiniLenSlider" Minimum="100" Maximum="320" TickFrequency="10" IsSnapToTickEnabled="True"
-                                Margin="0,4,0,8" Value="{Binding MiniLength, NotifyOnSourceUpdated=True}"/>
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
-                                       Text="{Binding Value, ElementName=MiniThickSlider, StringFormat={}{0:0} px}"/>
-                            <TextBlock Text="Tebal garis mini"/>
-                        </DockPanel>
-                        <Slider x:Name="MiniThickSlider" Minimum="6" Maximum="18" TickFrequency="1" IsSnapToTickEnabled="True"
-                                Margin="0,4,0,0" Value="{Binding MiniThickness, NotifyOnSourceUpdated=True}"/>
+        <!-- ============ MENU KIRI ============ -->
+        <Border Background="#FF17171A" BorderBrush="#12FFFFFF" BorderThickness="0,0,1,0">
+            <DockPanel Margin="14,18,14,16">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,0,0,22">
+                    <Image Source="pack://application:,,,/logo.png" Width="40" Height="40"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Notch" FontSize="18" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="SideVersion" Text="Pengaturan" Style="{StaticResource RowDesc}" Margin="0"/>
                     </StackPanel>
-                    <CheckBox Content="Jam di tengah (mode pil)" Margin="0,0,0,10"
-                              IsChecked="{Binding ClockCenter, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Text="Posisi" Margin="0,2,0,2"/>
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Bottom" Text="©2026 Yudha Prastyo" Style="{StaticResource RowDesc}" Margin="6,0,0,0"/>
+                <StackPanel>
+                <RadioButton x:Name="NavAppearance" Style="{StaticResource NavItem}" GroupName="Nav" Tag="PageAppearance" Checked="Nav_Checked" IsChecked="True">
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="PosLeft" Content="Atas kiri" GroupName="Pos" Checked="Pos_Checked"/>
-                        <RadioButton x:Name="PosCenter" Content="Atas tengah" GroupName="Pos" Checked="Pos_Checked"/>
-                        <RadioButton x:Name="PosRight" Content="Atas kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                        <TextBlock Text="&#xE790;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Tampilan" VerticalAlignment="Center"/>
                     </StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="NavMusic" Style="{StaticResource NavItem}" GroupName="Nav" Tag="PageMusic" Checked="Nav_Checked">
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="PosSideLeft" Content="Samping kiri" GroupName="Pos" Checked="Pos_Checked"/>
-                        <RadioButton x:Name="PosSideRight" Content="Samping kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                        <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Musik" VerticalAlignment="Center"/>
                     </StackPanel>
-
-                    <StackPanel x:Name="SidePanel" Margin="0,10,0,0">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}" x:Name="SideOffsetText"/>
-                            <TextBlock Text="Posisi naik / turun (mode samping)"/>
-                        </DockPanel>
-                        <Slider x:Name="SideSlider" Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                Margin="0,4,0,0" Value="{Binding SideOffset, NotifyOnSourceUpdated=True}"
-                                ValueChanged="SideSlider_ValueChanged"/>
+                </RadioButton>
+                <RadioButton x:Name="NavNotif" Style="{StaticResource NavItem}" GroupName="Nav" Tag="PageNotif" Checked="Nav_Checked">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xEA8F;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Notifikasi" VerticalAlignment="Center"/>
                     </StackPanel>
-
-                    <DockPanel Margin="0,12,0,0">
-                        <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
-                                   Text="{Binding Value, ElementName=ScaleSlider, StringFormat={}{0:P0}}"/>
-                        <TextBlock Text="Ukuran"/>
-                    </DockPanel>
-                    <Slider x:Name="ScaleSlider" Minimum="0.8" Maximum="1.4" TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="0,4,0,0"
-                            Value="{Binding Scale, NotifyOnSourceUpdated=True}"/>
-
-                    <DockPanel Margin="0,12,0,0">
-                        <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
-                                   Text="{Binding Value, ElementName=OpacitySlider, StringFormat={}{0:P0}}"/>
-                        <TextBlock Text="Ketebalan warna (transparansi)"/>
-                    </DockPanel>
-                    <Slider x:Name="OpacitySlider" Minimum="0.6" Maximum="1" TickFrequency="0.02" IsSnapToTickEnabled="True" Margin="0,4,0,0"
-                            Value="{Binding NotchOpacity, NotifyOnSourceUpdated=True}"/>
-                </StackPanel>
-            </Border>
-
-            <!-- ============ TEMA ============ -->
-            <TextBlock Text="TEMA" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <RadioButton x:Name="AccentCover" Content="Warna aksen ikuti cover lagu" GroupName="Accent"
-                                 Checked="Accent_Checked"/>
-                    <RadioButton x:Name="AccentFixed" Content="Warna aksen tetap:" GroupName="Accent"
-                                 Checked="Accent_Checked"/>
-                    <WrapPanel x:Name="Swatches" Margin="22,6,0,2"/>
-                </StackPanel>
-            </Border>
-
-            <!-- ============ FITUR ============ -->
-            <TextBlock Text="FITUR" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <CheckBox Content="CPU % di mode kecil" IsChecked="{Binding ShowCpuCompact, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Musik (cover, kontrol, equalizer)" IsChecked="{Binding ShowMedia, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Lirik lagu (subtitle)" Margin="22,2,0,2" IsChecked="{Binding ShowLyrics, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Tampilkan baris lirik di notch saat diam" Margin="44,2,0,5"
-                              IsChecked="{Binding LyricsInIdle, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Volume &amp; kecerahan" IsChecked="{Binding ShowVolumeOsd, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Peringatan CPU/RAM tinggi" IsChecked="{Binding ShowAlerts, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox x:Name="AdminBox" Content="Jalankan sebagai administrator (optimasi RAM maksimal)"
-                              Checked="AdminBox_Changed" Unchecked="AdminBox_Changed"/>
-                    <TextBlock x:Name="AdminHint" Style="{StaticResource Hint}" Margin="22,0,0,8"/>
-                    <CheckBox Content="Optimasi RAM otomatis" IsChecked="{Binding AutoOptimizeRam, NotifyOnSourceUpdated=True}"/>
-                    <StackPanel Margin="22,2,0,6">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Foreground="{StaticResource Muted}"
-                                       Text="{Binding Value, ElementName=RamSlider, StringFormat={}{0:0}%}"/>
-                            <TextBlock Text="Jalankan saat RAM di atas"/>
-                        </DockPanel>
-                        <Slider x:Name="RamSlider" Minimum="20" Maximum="95" TickFrequency="5" IsSnapToTickEnabled="True"
-                                Margin="0,4,0,0" Value="{Binding AutoOptimizeThreshold, NotifyOnSourceUpdated=True}"/>
-                        <TextBlock Style="{StaticResource Hint}"
-                                   Text="Paling sering tiap 5 menit. Jika RAM tetap di atas batas (memang dipakai aplikasi), percobaan berikutnya ditunda sampai 60 menit agar CPU/disk tidak ikut melonjak."/>
+                </RadioButton>
+                <RadioButton x:Name="NavPerf" Style="{StaticResource NavItem}" GroupName="Nav" Tag="PagePerf" Checked="Nav_Checked">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE9D9;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Performa" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <CheckBox Content="Suhu CPU &amp; GPU" IsChecked="{Binding ShowTemps, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Suhu GPU hanya saat dicas (hemat baterai)" Margin="22,2,0,5"
-                              IsChecked="{Binding GpuTempOnlyOnAc, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Kecepatan jaringan" IsChecked="{Binding ShowNetwork, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Notif Wi-Fi / internet tersambung &amp; terputus" IsChecked="{Binding NotifyNetwork, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Tombol mode daya (Hemat / Seimbang / Performa)" IsChecked="{Binding ShowPowerMode, NotifyOnSourceUpdated=True}"/>
-                </StackPanel>
-            </Border>
-
-            <!-- ============ CUACA ============ -->
-            <TextBlock Text="CUACA" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <CheckBox Content="Tampilkan cuaca" IsChecked="{Binding ShowWeather, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Text="Kota" Margin="0,8,0,4"/>
-                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5"
-                             Text="{Binding WeatherCity, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
-                               Text="Contoh: Bogor. Kosongkan untuk mendeteksi lokasi otomatis dari internet. Data dari Open-Meteo, diperbarui tiap 20 menit."/>
-                    <TextBlock x:Name="WeatherStatus" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
-                </StackPanel>
-            </Border>
-
-            <!-- ============ EFFICIENCY & PROFIL ============ -->
-            <TextBlock Text="HEMAT CPU &amp; PROFIL" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <CheckBox Content="Efficiency mode otomatis untuk aplikasi latar belakang" IsChecked="{Binding EcoAuto, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="22,0,0,6"
-                               Text="Aplikasi di bawah ini dibuat hemat CPU saat tidak sedang dipakai, dan kembali normal begitu jendelanya kamu buka."/>
-                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5" Margin="22,0,0,0"
-                             Text="{Binding EcoApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
-
-                    <TextBlock Text="Profil Kerja: aplikasi yang ditutup" Margin="0,14,0,4"/>
-                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5"
-                             Text="{Binding NonWorkApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Text="Profil Game: aplikasi yang dihemat" Margin="0,10,0,4"/>
-                    <TextBox Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F" CaretBrush="White" Padding="6,5"
-                             Text="{Binding GameEcoApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
-                               Text="Pisahkan dengan koma, pakai nama proses seperti di Task Manager › Details (tanpa .exe), mis. Telegram, opera, Discord, Steam. Proses sistem Windows tidak bisa ditutup."/>
-                </StackPanel>
-            </Border>
-
-            <!-- ============ NOTIFIKASI ============ -->
-            <TextBlock Text="NOTIFIKASI APLIKASI" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <CheckBox Content="Tampilkan notifikasi di notch" IsChecked="{Binding ShowNotifications, NotifyOnSourceUpdated=True}"/>
-                    <CheckBox Content="Hanya aplikasi chat (Discord, Telegram, WhatsApp, dll.)" Margin="22,2,0,5"
-                              IsChecked="{Binding NotifyChatOnly, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock x:Name="NotifStatus" Style="{StaticResource Hint}" Margin="0,6,0,8"/>
-                    <Button Content="Buka izin notifikasi Windows" HorizontalAlignment="Left" Click="OpenNotifPrivacy_Click"/>
-                </StackPanel>
-            </Border>
-
-            <!-- ============ KALENDER ============ -->
-            <TextBlock Text="KALENDER" Style="{StaticResource Section}"/>
-            <Border Style="{StaticResource Card}">
-                <StackPanel>
-                    <CheckBox Content="Tampilkan acara berikutnya &amp; pengingat 10 menit" IsChecked="{Binding ShowCalendar, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Text="Alamat iCal (.ics)" Margin="0,8,0,4"/>
-                    <TextBox x:Name="IcsBox" Background="#FF2A2A2A" Foreground="White" BorderBrush="#FF3F3F3F"
-                             CaretBrush="White" Padding="6,5"
-                             Text="{Binding CalendarIcsUrl, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"
-                               Text="Google Calendar (web) › Setelan › pilih kalender › Integrasikan kalender › salin &quot;Alamat rahasia dalam format iCal&quot;. Jangan bagikan alamat ini ke orang lain."/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                        <Button Content="Simpan &amp; muat ulang" Click="ReloadCalendar_Click"/>
-                        <TextBlock x:Name="CalStatus" Style="{StaticResource Hint}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                </RadioButton>
+                <RadioButton x:Name="NavWeather" Style="{StaticResource NavItem}" GroupName="Nav" Tag="PageWeather" Checked="Nav_Checked">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE787;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Cuaca &amp; Kalender" VerticalAlignment="Center"/>
                     </StackPanel>
+                </RadioButton>
+                <RadioButton x:Name="NavUpdate" Style="{StaticResource NavItem}" GroupName="Nav" Tag="PageUpdate" Checked="Nav_Checked">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE895;" FontFamily="{StaticResource IconFont}" FontSize="14" Width="26" VerticalAlignment="Center"/>
+                        <TextBlock Text="Update" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </RadioButton>
                 </StackPanel>
-            </Border>
+            </DockPanel>
+        </Border>
 
-            <TextBlock Text="Notch v1.7 · ©2026 Yudha Prastyo" Style="{StaticResource Hint}"
-                       HorizontalAlignment="Center" Margin="0,18,0,0"/>
-        </StackPanel>
-    </ScrollViewer>
+        <!-- ============ ISI ============ -->
+        <ScrollViewer x:Name="ContentScroll" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+            <Grid Margin="30,24,30,30" MaxWidth="640" HorizontalAlignment="Left">
+            <StackPanel x:Name="PageAppearance">
+                <TextBlock Text="Tampilan" FontSize="24" FontWeight="SemiBold"/>
+                <TextBlock Text="Letak, ukuran, dan warna notch." Style="{StaticResource RowDesc}" FontSize="12" Margin="0,4,0,6"/>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="POSISI"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock Style="{StaticResource RowTitle}" Text="Letak notch"/>
+                        <TextBlock Style="{StaticResource RowDesc}" Text="Di atas layar, atau menempel di sisi kiri/kanan agar tidak menutupi tab browser."/>
+                        <WrapPanel Margin="0,10,0,0">
+                            <RadioButton x:Name="PosLeft" Style="{StaticResource Chip}" Content="Atas kiri" GroupName="Pos" Checked="Pos_Checked"/>
+                            <RadioButton x:Name="PosCenter" Style="{StaticResource Chip}" Content="Atas tengah" GroupName="Pos" Checked="Pos_Checked"/>
+                            <RadioButton x:Name="PosRight" Style="{StaticResource Chip}" Content="Atas kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                            <RadioButton x:Name="PosSideLeft" Style="{StaticResource Chip}" Content="Samping kiri" GroupName="Pos" Checked="Pos_Checked"/>
+                            <RadioButton x:Name="PosSideRight" Style="{StaticResource Chip}" Content="Samping kanan" GroupName="Pos" Checked="Pos_Checked"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel x:Name="SidePanel" Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Posisi naik / turun"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Hanya untuk posisi samping."/>
+                        </StackPanel>
+                            <TextBlock Grid.Column="1" x:Name="SideOffsetText" Style="{StaticResource ValueText}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Slider x:Name="SideSlider" Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding SideOffset, NotifyOnSourceUpdated=True}" ValueChanged="SideSlider_ValueChanged"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="MODE MINI"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Sembunyikan otomatis"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Saat tidak dipakai notch jadi garis tipis. Dorong kursor ke tepi layar dan tahan sebentar untuk membuka."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding AutoHide, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Panjang garis"/>
+                        </StackPanel>
+                            <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding Value, ElementName=MiniLenSlider, UpdateSourceTrigger=LostFocus, StringFormat=0}"/>
+                                <TextBlock Text="px" Style="{StaticResource RowDesc}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            </ContentControl>
+                        </Grid>
+                        <Slider x:Name="MiniLenSlider" Minimum="40" Maximum="800" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding MiniLength, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Tebal garis"/>
+                        </StackPanel>
+                            <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding Value, ElementName=MiniThickSlider, UpdateSourceTrigger=LostFocus, StringFormat=0}"/>
+                                <TextBlock Text="px" Style="{StaticResource RowDesc}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            </ContentControl>
+                        </Grid>
+                        <Slider x:Name="MiniThickSlider" Minimum="3" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding MiniThickness, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="UKURAN"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <StackPanel Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Zoom keseluruhan"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Memperbesar/memperkecil semua isi notch."/>
+                        </StackPanel>
+                            <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
+                            <TextBlock Style="{StaticResource ValueText}" Text="{Binding Value, ElementName=ScaleSlider, StringFormat={}{0:P0}}"/>
+                            </ContentControl>
+                        </Grid>
+                        <Slider x:Name="ScaleSlider" Minimum="0.5" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding Scale, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Lebar saat dibuka"/>
+                        </StackPanel>
+                            <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBox Style="{StaticResource NumBox}" Text="{Binding Value, ElementName=ExpWidthSlider, UpdateSourceTrigger=LostFocus, StringFormat=0}"/>
+                                <TextBlock Text="px" Style="{StaticResource RowDesc}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            </ContentControl>
+                        </Grid>
+                        <Slider x:Name="ExpWidthSlider" Minimum="380" Maximum="720" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding ExpandedWidth, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Ketebalan warna"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Semakin kecil semakin transparan."/>
+                        </StackPanel>
+                            <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
+                            <TextBlock Style="{StaticResource ValueText}" Text="{Binding Value, ElementName=OpacitySlider, StringFormat={}{0:P0}}"/>
+                            </ContentControl>
+                        </Grid>
+                        <Slider x:Name="OpacitySlider" Minimum="0.6" Maximum="1" TickFrequency="0.02" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding NotchOpacity, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Jam di tengah"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Pada mode pil (saat sembunyi otomatis mati)."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ClockCenter, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="WARNA"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock Style="{StaticResource RowTitle}" Text="Warna aksen"/>
+                        <TextBlock Style="{StaticResource RowDesc}" Text="Dipakai untuk equalizer, progress lagu, lirik, dan garis mini."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <RadioButton x:Name="AccentCover" Style="{StaticResource Chip}" Content="Ikuti cover lagu" GroupName="Accent" Checked="Accent_Checked"/>
+                            <RadioButton x:Name="AccentFixed" Style="{StaticResource Chip}" Content="Warna tetap" GroupName="Accent" Checked="Accent_Checked"/>
+                        </StackPanel>
+                        <WrapPanel x:Name="Swatches" Margin="2,12,0,0"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel x:Name="PageMusic" Visibility="Collapsed">
+                <TextBlock Text="Musik" FontSize="24" FontWeight="SemiBold"/>
+                <TextBlock Text="Kontrol lagu, cover, dan lirik." Style="{StaticResource RowDesc}" FontSize="12" Margin="0,4,0,6"/>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="PEMUTAR"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Tampilkan musik"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Cover, judul, tombol putar/jeda, equalizer dan progress lagu."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowMedia, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="LIRIK"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Lirik lagu (subtitle)"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Sumber: LRCLIB, lalu NetEase Cloud Music."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowLyrics, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="36,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Tampilkan lirik saat diam"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Baris lirik muncul di notch tanpa perlu membukanya."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding LyricsInIdle, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="36,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Lirik Jepang dalam romaji"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Huruf latin, tanpa kanji."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding LyricsRomaji, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="36,12,16,12">
+                        <TextBlock x:Name="RomajiHint" Style="{StaticResource RowDesc}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="36,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Lirik tanpa timing tetap tampil"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Jika hanya ada teks lirik, baris dibagi rata sepanjang lagu (perkiraan)."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding LyricsApprox, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel x:Name="PageNotif" Visibility="Collapsed">
+                <TextBlock Text="Notifikasi" FontSize="24" FontWeight="SemiBold"/>
+                <TextBlock Text="Pesan aplikasi, volume, dan jaringan." Style="{StaticResource RowDesc}" FontSize="12" Margin="0,4,0,6"/>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="NOTIFIKASI APLIKASI"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Tampilkan di notch"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Discord, Telegram, WhatsApp, dan lainnya."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowNotifications, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="36,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Hanya aplikasi chat"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Abaikan notifikasi dari aplikasi lain."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding NotifyChatOnly, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock Style="{StaticResource RowTitle}" Text="Izin notifikasi Windows"/>
+                        <TextBlock x:Name="NotifStatus" Style="{StaticResource RowDesc}"/>
+                        <Button Style="{StaticResource Secondary}" Content="Buka pengaturan izin" HorizontalAlignment="Left"
+                                Margin="0,10,0,0" Click="OpenNotifPrivacy_Click"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="LAINNYA"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Volume &amp; kecerahan"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Tampilkan level saat volume/kecerahan berubah. Scroll di atas notch = atur volume."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowVolumeOsd, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Wi-Fi / internet"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Beri tahu saat tersambung atau terputus."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding NotifyNetwork, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Peringatan CPU/RAM tinggi"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Notch merah + nama proses terberat jika CPU &gt; 80% atau RAM &gt; 90% selama 10 detik."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowAlerts, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel x:Name="PagePerf" Visibility="Collapsed">
+                <TextBlock Text="Performa" FontSize="24" FontWeight="SemiBold"/>
+                <TextBlock Text="Pemantauan, RAM, dan hemat CPU." Style="{StaticResource RowDesc}" FontSize="12" Margin="0,4,0,6"/>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="PEMANTAUAN"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="CPU % di mode pil"/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowCpuCompact, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Suhu CPU &amp; GPU"/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowTemps, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="36,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Suhu GPU hanya saat dicas"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Supaya GPU NVIDIA tidak terbangun saat pakai baterai."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding GpuTempOnlyOnAc, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Kecepatan jaringan"/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowNetwork, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Tombol mode daya"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Hemat / Seimbang / Performa di notch."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowPowerMode, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="OPTIMASI RAM"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <StackPanel Margin="16,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Style="{StaticResource RowTitle}" Text="Jalankan sebagai administrator"/>
+                                <TextBlock x:Name="AdminHint" Style="{StaticResource RowDesc}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" x:Name="AdminBox" Style="{StaticResource Toggle}" VerticalAlignment="Center"
+                                      Checked="AdminBox_Changed" Unchecked="AdminBox_Changed"/>
+                        </Grid>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Optimasi RAM otomatis"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Paling sering tiap 5 menit; ditunda sampai 60 menit jika RAM memang sedang dipakai. Browser tidak disentuh."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding AutoOptimizeRam, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="36,12,16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Jalankan saat RAM di atas"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Saran: 50–70%. Terlalu rendah justru membuat laptop terasa berat."/>
+                        </StackPanel>
+                            <ContentControl Grid.Column="1" VerticalAlignment="Center" Focusable="False">
+                            <TextBlock Style="{StaticResource ValueText}" Text="{Binding Value, ElementName=RamSlider, StringFormat={}{0:0}%}"/>
+                            </ContentControl>
+                        </Grid>
+                        <Slider x:Name="RamSlider" Minimum="20" Maximum="95" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,10,0,0"
+                                Value="{Binding AutoOptimizeThreshold, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="HEMAT CPU OTOMATIS"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Efficiency mode untuk aplikasi latar belakang"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Dibuat hemat saat tidak dipakai, normal lagi saat jendelanya dibuka."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding EcoAuto, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="36,12,16,12">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Daftar aplikasi"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Nama proses dipisah koma (lihat Task Manager › Details, tanpa .exe)."/>
+                        </StackPanel>
+                        <TextBox Style="{StaticResource Field}" Margin="0,8,0,0"
+                                 Text="{Binding EcoApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="PROFIL"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <StackPanel Margin="16,12,16,12">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Mode Kerja: aplikasi yang ditutup"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Proses sistem Windows tidak bisa ditutup."/>
+                        </StackPanel>
+                        <TextBox Style="{StaticResource Field}" Margin="0,8,0,0"
+                                 Text="{Binding NonWorkApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Mode Game: aplikasi yang dihemat"/>
+                        </StackPanel>
+                        <TextBox Style="{StaticResource Field}" Margin="0,8,0,0"
+                                 Text="{Binding GameEcoApps, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel x:Name="PageWeather" Visibility="Collapsed">
+                <TextBlock Text="Cuaca &amp; Kalender" FontSize="24" FontWeight="SemiBold"/>
+                <TextBlock Text="Info cuaca dan acara hari ini." Style="{StaticResource RowDesc}" FontSize="12" Margin="0,4,0,6"/>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="CUACA"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Tampilkan cuaca"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Data Open-Meteo, diperbarui tiap 20 menit."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowWeather, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Kota"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Contoh: Bogor. Kosongkan untuk deteksi otomatis."/>
+                        </StackPanel>
+                        <TextBox Style="{StaticResource Field}" Margin="0,8,0,0"
+                                 Text="{Binding WeatherCity, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                    </StackPanel>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock x:Name="WeatherStatus" Style="{StaticResource RowDesc}"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="KALENDER"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Acara berikutnya &amp; pengingat"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Pengingat muncul 10 menit sebelum acara."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding ShowCalendar, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock Style="{StaticResource RowTitle}" Text="Alamat iCal (.ics)"/>
+                        <TextBlock Style="{StaticResource RowDesc}" Text="Google Calendar (web) › Setelan › pilih kalender › Integrasikan kalender › salin &quot;Alamat rahasia dalam format iCal&quot;. Jangan bagikan ke orang lain."/>
+                        <TextBox x:Name="IcsBox" Style="{StaticResource Field}" Margin="0,8,0,0"
+                                 Text="{Binding CalendarIcsUrl, UpdateSourceTrigger=LostFocus, NotifyOnSourceUpdated=True}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Style="{StaticResource Secondary}" Content="Simpan &amp; muat ulang" Click="ReloadCalendar_Click"/>
+                            <TextBlock x:Name="CalStatus" Style="{StaticResource RowDesc}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            <StackPanel x:Name="PageUpdate" Visibility="Collapsed">
+                <TextBlock Text="Update" FontSize="24" FontWeight="SemiBold"/>
+                <TextBlock Text="Versi baru dipasang langsung dari GitHub." Style="{StaticResource RowDesc}" FontSize="12" Margin="0,4,0,6"/>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="UPDATE"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <Grid Margin="16,12,16,12">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Style="{StaticResource RowTitle}" Text="Update otomatis"/>
+                            <TextBlock Style="{StaticResource RowDesc}" Text="Unduh &amp; pasang versi baru sendiri, lalu Notch terbuka lagi. Ditunda saat main game layar penuh."/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource Toggle}" VerticalAlignment="Center" IsChecked="{Binding AutoUpdate, NotifyOnSourceUpdated=True}"/>
+                    </Grid>
+                    <Border Height="1" Background="#12FFFFFF" Margin="16,0"/>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock Style="{StaticResource RowTitle}" Text="Status"/>
+                        <TextBlock x:Name="UpdateStatus" Style="{StaticResource RowDesc}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <Button Style="{StaticResource Secondary}" Content="Cek update sekarang" Click="CheckUpdate_Click"/>
+                            <Button x:Name="InstallUpdateButton" Style="{StaticResource Primary}" Content="Update sekarang"
+                                    Margin="8,0,0,0" Click="InstallUpdate_Click" IsEnabled="False"/>
+                        </StackPanel>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource GroupHeader}" Text="TENTANG"/>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                    <StackPanel Margin="16,12,16,12">
+                        <TextBlock Style="{StaticResource RowTitle}" Text="Notch untuk Windows"/>
+                        <TextBlock x:Name="VersionText" Style="{StaticResource RowDesc}" Text="Notch"/>
+                        <TextBlock Style="{StaticResource RowDesc}" Text="Pengaturan tersimpan otomatis di %APPDATA%\Notch\settings.json"/>
+                    </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </Window>

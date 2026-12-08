@@ -22,10 +22,20 @@ public partial class SettingsWindow : Window
     private readonly Func<string> _calStatus;
     private readonly Func<string> _weatherStatus;
     private readonly Action _reloadCalendar;
+    private readonly Func<string> _updateStatus;
+    private readonly Func<bool> _updateAvailable;
+    private readonly Func<System.Threading.Tasks.Task> _checkUpdate;
+    private readonly Func<System.Threading.Tasks.Task> _installUpdate;
     private bool _loading = true;
 
-    public SettingsWindow(Func<string> notifStatus, Func<string> calStatus, Func<string> weatherStatus, Action reloadCalendar)
+    public SettingsWindow(Func<string> notifStatus, Func<string> calStatus, Func<string> weatherStatus, Action reloadCalendar,
+        Func<string> updateStatus, Func<bool> updateAvailable,
+        Func<System.Threading.Tasks.Task> checkUpdate, Func<System.Threading.Tasks.Task> installUpdate)
     {
+        _updateStatus = updateStatus;
+        _updateAvailable = updateAvailable;
+        _checkUpdate = checkUpdate;
+        _installUpdate = installUpdate;
         _notifStatus = notifStatus;
         _calStatus = calStatus;
         _weatherStatus = weatherStatus;
@@ -33,6 +43,16 @@ public partial class SettingsWindow : Window
 
         InitializeComponent();
         DataContext = AppSettings.Current;
+
+        // Enter di kotak angka/teks = terapkan
+        PreviewKeyDown += (_, ev) =>
+        {
+            if (ev.Key == System.Windows.Input.Key.Enter && ev.OriginalSource is TextBox tb)
+            {
+                tb.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+                ev.Handled = true;
+            }
+        };
 
         // Setiap binding yang berubah → terapkan langsung, simpan sebentar kemudian
         AddHandler(Binding.SourceUpdatedEvent, new EventHandler<DataTransferEventArgs>((_, _) => OnChanged()));
@@ -44,6 +64,9 @@ public partial class SettingsWindow : Window
         PosSideRight.IsChecked = s.Position == "SideRight";
         PosCenter.IsChecked = s.Position is not ("Left" or "Right" or "SideLeft" or "SideRight");
         UpdateSideUi();
+        RomajiHint.Text = Romaji.KanjiSupported
+            ? "Pembaca kanji Windows terpasang: kanji ikut diubah ke romaji."
+            : "Kanji belum bisa dibaca. Tambahkan bahasa Jepang: Settings › Time & language › Language & region › Add a language › 日本語. Hiragana/katakana tetap diubah. Berlaku mulai lagu berikutnya.";
         AdminBox.IsChecked = s.RunAsAdmin;
         UpdateAdminHint();
         AccentCover.IsChecked = s.AccentFromCover;
@@ -61,6 +84,13 @@ public partial class SettingsWindow : Window
             _save.Stop();
             AppSettings.Save();
         };
+        var ver = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        if (ver != null)
+        {
+            string v = $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
+            VersionText.Text = $"Versi {v} · ©2026 Yudha Prastyo";
+            SideVersion.Text = $"Versi {v}";
+        }
         _loading = false;
     }
 
@@ -77,6 +107,8 @@ public partial class SettingsWindow : Window
         NotifStatus.Text = "Status: " + _notifStatus();
         CalStatus.Text = _calStatus();
         WeatherStatus.Text = _weatherStatus();
+        UpdateStatus.Text = _updateStatus();
+        InstallUpdateButton.IsEnabled = _updateAvailable();
     }
 
     private void BuildSwatches()
@@ -89,8 +121,8 @@ public partial class SettingsWindow : Window
             bool selected = string.Equals(hex, AppSettings.Current.AccentColor, StringComparison.OrdinalIgnoreCase);
             var btn = new Button
             {
-                Width = 26,
-                Height = 26,
+                Width = 28,
+                Height = 28,
                 Margin = new Thickness(0, 0, 8, 6),
                 Background = new SolidColorBrush(color),
                 BorderBrush = Brushes.White,
@@ -186,6 +218,32 @@ public partial class SettingsWindow : Window
         AppSettings.Save();
         _reloadCalendar();
         CalStatus.Text = "Memuat…";
+    }
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateStatus.Text = "Mengecek…";
+        await _checkUpdate();
+        RefreshStatus();
+    }
+
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        InstallUpdateButton.IsEnabled = false;
+        UpdateStatus.Text = "Mengunduh update… Notch akan tertutup lalu terbuka lagi.";
+        await _installUpdate();
+        RefreshStatus();
+    }
+
+    /// <summary>Menu kiri: tampilkan halaman sesuai Tag.</summary>
+    private void Nav_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton rb || rb.Tag is not string page) return;
+        foreach (var p in new FrameworkElement?[] { PageAppearance, PageMusic, PageNotif, PagePerf, PageWeather, PageUpdate })
+        {
+            if (p != null) p.Visibility = p.Name == page ? Visibility.Visible : Visibility.Collapsed;
+        }
+        ContentScroll?.ScrollToTop();
     }
 
     private void OpenNotifPrivacy_Click(object sender, RoutedEventArgs e)

@@ -87,6 +87,12 @@ internal static class Optimizer
         "System", "Idle", "Registry", "Memory Compression", "audiodg", "dwm", "csrss",
     };
 
+    /// <summary>Browser tidak dirapikan oleh optimasi otomatis (tab akan terasa lambat).</summary>
+    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "opera", "opera_gx", "chrome", "msedge", "firefox", "brave", "vivaldi", "msedgewebview2",
+    };
+
     private static bool _privilegesEnabled;
 
     public static bool IsAdmin
@@ -122,10 +128,21 @@ internal static class Optimizer
         if (admin) EnablePrivileges();
 
         int self = Environment.ProcessId;
-        int foreground = 0;
+        // Mode lembut: lewati SEMUA proses milik aplikasi yang sedang dipakai
+        // (mis. semua opera.exe: tiap tab punya proses sendiri) + semua browser.
+        string foregroundName = "";
         if (!deep)
         {
-            try { GetWindowThreadProcessId(GetForegroundWindow(), out foreground); } catch { }
+            try
+            {
+                GetWindowThreadProcessId(GetForegroundWindow(), out int fgPid);
+                if (fgPid > 0)
+                {
+                    using var fg = Process.GetProcessById(fgPid);
+                    foregroundName = fg.ProcessName;
+                }
+            }
+            catch { }
         }
 
         // 1) Rapikan working set tiap proses yang bisa dibuka
@@ -135,7 +152,8 @@ internal static class Optimizer
             try
             {
                 if (p.Id <= 4 || p.Id == self || NeverTrim.Contains(p.ProcessName)) continue;
-                if (!deep && (p.Id == foreground || Protected.Contains(p.ProcessName))) continue;
+                if (!deep && (Protected.Contains(p.ProcessName) || Browsers.Contains(p.ProcessName) ||
+                              string.Equals(p.ProcessName, foregroundName, StringComparison.OrdinalIgnoreCase))) continue;
 
                 IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, p.Id);
                 if (h == IntPtr.Zero) continue; // proses sistem tanpa hak admin

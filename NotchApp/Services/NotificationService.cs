@@ -24,7 +24,7 @@ internal sealed class NotificationService
         "slack", "teams", "instagram", "zalo", "skype",
     };
 
-    private readonly DispatcherTimer _poll = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _poll = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(3) };
     private readonly Dictionary<string, BitmapImage?> _iconCache = new();
     private UserNotificationListener? _listener;
     private HashSet<uint> _seen = new();

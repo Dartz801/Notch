@@ -25,15 +25,14 @@ public partial class MainWindow : Window
         string? ActionText = null, Action? OnAction = null, bool Confirm = false);
 
     // Ukuran dasar jendela & pil (DIP, sebelum dikali skala)
-    private const double BaseW = 520, BaseH = 400;
     // Ukuran mode mini mengikuti pengaturan
-    private static double MiniW => Math.Clamp(AppSettings.Current.MiniLength, 100, 320);
-    private static double MiniH => Math.Clamp(AppSettings.Current.MiniThickness, 6, 18);
+    private static double MiniW => Math.Clamp(AppSettings.Current.MiniLength, 40, 800);
+    private static double MiniH => Math.Clamp(AppSettings.Current.MiniThickness, 3, 40);
     private static readonly Brush MiniIdleBrush = Frozen(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF));
     private const double CompactW = 230, CompactH = 34;
     private const double OsdW = 320, OsdH = 40;
     private const double NotifyW = 400, NotifyH = 68;
-    private const double ExpandedW = 460;
+    private static double ExpandedW => Math.Clamp(AppSettings.Current.ExpandedWidth, 380, 720);
 
     private static readonly CultureInfo Indo = new("id-ID");
     private static readonly Color DefaultAccent = Color.FromRgb(0x4A, 0xDE, 0x80);
@@ -85,9 +84,13 @@ public partial class MainWindow : Window
     private readonly LyricsService _lyrics = new();
     private readonly WeatherService _weather = new();
     private readonly EfficiencyService _eco = new();
+    private readonly UpdateService _updates = new();
+    private readonly DispatcherTimer _updateTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(30) };
+    private Version? _notifiedVersion;
     private string _lyricKey = "";
     private int _lyricIndex = -2;
     private bool _ecoBusy;
+    private int _lastFgPid;
     private readonly SolidColorBrush _accent = new(DefaultAccent);
     private TrayIcon? _tray;
     private SettingsWindow? _settingsWindow;
@@ -122,6 +125,7 @@ public partial class MainWindow : Window
         {
             _hwnd = new WindowInteropHelper(this).Handle;
             NativeMethods.MakeNotchWindow(_hwnd);
+            FitWindow(_fitW, _fitH, force: true);
         };
         Loaded += OnLoaded;
         ApplySettings();
@@ -168,7 +172,14 @@ public partial class MainWindow : Window
             _ecoDebounce.Stop();   // jendela aktif berganti → atur ulang efficiency mode
             _ecoDebounce.Start();
         };
-        _ecoDebounce.Tick += (_, _) => { _ecoDebounce.Stop(); ApplyEco(); };
+        _ecoDebounce.Tick += (_, _) =>
+        {
+            _ecoDebounce.Stop();
+            int pid = NativeMethods.ForegroundProcessId();
+            if (pid == _lastFgPid) return; // aplikasi aktif tidak berganti: tidak perlu cek ulang
+            _lastFgPid = pid;
+            ApplyEco();
+        };
         _lyricTimer.Tick += (_, _) => UpdateLyrics();
         _winHook = NativeMethods.SetWinEventHook(NativeMethods.EVENT_SYSTEM_FOREGROUND,
             NativeMethods.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, 0);
@@ -217,6 +228,14 @@ public partial class MainWindow : Window
         await RefreshCalendarAsync();
         await RefreshWeatherAsync();
         ApplyEco();
+
+        // Cek update 30 detik setelah mulai, lalu tiap 6 jam
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = TimeSpan.FromHours(6);
+            await CheckUpdatesAsync(manual: false);
+        };
+        _updateTimer.Start();
     }
 
     // ------------------------------------------------------------------
@@ -226,11 +245,9 @@ public partial class MainWindow : Window
     {
         var s = AppSettings.Current;
 
-        double scale = Math.Clamp(s.Scale, 0.8, 1.4);
+        double scale = Math.Clamp(s.Scale, 0.5, 2.0);
         var lt = (ScaleTransform)Root.LayoutTransform;
         lt.ScaleX = lt.ScaleY = scale;
-        Width = BaseW * scale;
-        Height = BaseH * scale;
 
         _edge = s.Position switch
         {
@@ -315,8 +332,7 @@ public partial class MainWindow : Window
             // Ukuran/posisi mini berubah: animasikan ke ukuran baru
             bool sideNow = _edge != Edge.Top;
             var d = TimeSpan.FromMilliseconds(200);
-            Pill.BeginAnimation(WidthProperty, new DoubleAnimation(sideNow ? MiniH : MiniW, d));
-            Pill.BeginAnimation(HeightProperty, new DoubleAnimation(sideNow ? MiniW : MiniH, d));
+            AnimatePill(sideNow ? MiniH : MiniW, sideNow ? MiniW : MiniH, d, null);
             BeginAnimation(RadiusProperty, new DoubleAnimation(MiniH / 2, d));
         }
         if (_mode == Mode.Expanded)
@@ -326,28 +342,83 @@ public partial class MainWindow : Window
         }
     }
 
-    private void PositionWindow()
+    private void PositionWindow() => FitWindow(_fitW, _fitH, force: true);
+
+    // ------------------------------------------------------------------
+    // Jendela selalu dibuat sekecil pil (bukan area besar transparan).
+    // Semakin kecil jendela transparan, semakin ringan Windows menggambarnya.
+    // ------------------------------------------------------------------
+    private double _fitW = 230, _fitH = 34;
+    private int _animToken;
+
+    private void FitWindow(double pillW, double pillH, bool force = false)
     {
+        if (!force && Math.Abs(pillW - _fitW) < 0.5 && Math.Abs(pillH - _fitH) < 0.5) return;
+        _fitW = pillW;
+        _fitH = pillH;
+
         var s = AppSettings.Current;
+        double scale = Math.Clamp(s.Scale, 0.5, 2.0);
+        bool side = _edge != Edge.Top;
+        double padX = side ? 2 : (s.Position is "Left" or "Right" ? 18 : 2);
+        double padY = side ? 2 : 2;
+
+        double w = Math.Ceiling((pillW + padX * 2) * scale);
+        double h = Math.Ceiling((pillH + padY * 2) * scale);
+
         double screenW = SystemParameters.PrimaryScreenWidth;
-        Left = s.Position switch
+        double left = s.Position switch
         {
             "Left" or "SideLeft" => 0,
-            "Right" or "SideRight" => screenW - Width,
-            _ => (screenW - Width) / 2,
+            "Right" or "SideRight" => screenW - w,
+            _ => Math.Round((screenW - w) / 2),
         };
-
-        if (_edge == Edge.Top)
+        double top;
+        if (!side)
         {
-            Top = 0;
+            top = 0;
         }
         else
         {
             // Di samping: posisi naik/turun mengikuti pengaturan (0 = atas, 1 = bawah)
             var work = SystemParameters.WorkArea;
-            double t = Math.Clamp(s.SideOffset, 0, 1);
-            Top = work.Top + (work.Height - Height) * t;
+            top = Math.Round(work.Top + (work.Height - h) * Math.Clamp(s.SideOffset, 0, 1));
         }
+
+        if (_hwnd != IntPtr.Zero)
+        {
+            // Satu panggilan SetWindowPos (pindah + ubah ukuran sekaligus) supaya tidak berkedip
+            var src = PresentationSource.FromVisual(this);
+            double dx = src?.CompositionTarget?.TransformToDevice.M11 ?? 1;
+            double dy = src?.CompositionTarget?.TransformToDevice.M22 ?? 1;
+            NativeMethods.MoveWindow(_hwnd, left * dx, top * dy, w * dx, h * dy);
+        }
+        else
+        {
+            Width = w;
+            Height = h;
+            Left = left;
+            Top = top;
+        }
+    }
+
+    /// <summary>Animasikan ukuran pil; jendela diperbesar dulu, lalu dikecilkan setelah selesai.</summary>
+    private void AnimatePill(double w, double h, TimeSpan dur, IEasingFunction? ease)
+    {
+        int token = ++_animToken;
+        double curW = double.IsNaN(Pill.Width) ? w : Pill.Width;
+        double curH = double.IsNaN(Pill.Height) ? h : Pill.Height;
+        double headroom = ease is BackEase ? 1.12 : 1.0; // ruang untuk efek "memantul"
+        FitWindow(Math.Max(w * headroom, curW), Math.Max(h * headroom, curH));
+
+        var aw = new DoubleAnimation(w, dur) { EasingFunction = ease };
+        var ah = new DoubleAnimation(h, dur) { EasingFunction = ease };
+        ah.Completed += (_, _) =>
+        {
+            if (token == _animToken) FitWindow(w, h);
+        };
+        Pill.BeginAnimation(WidthProperty, aw);
+        Pill.BeginAnimation(HeightProperty, ah);
     }
 
     private void ApplyCorner(double r)
@@ -367,7 +438,9 @@ public partial class MainWindow : Window
             _settingsWindow.Activate();
             return;
         }
-        _settingsWindow = new SettingsWindow(() => _notif.Status, () => _cal.Status, () => _weather.Status, ReloadCalendar);
+        _settingsWindow = new SettingsWindow(() => _notif.Status, () => _cal.Status, () => _weather.Status, ReloadCalendar,
+            () => _updates.Status, () => _updates.UpdateAvailable,
+            () => CheckUpdatesAsync(manual: true), InstallUpdateAsync);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -442,7 +515,7 @@ public partial class MainWindow : Window
         // ---- Suhu (dibaca di thread lain tiap 2 detik) ----
         if (s.ShowTemps)
         {
-            if (!_tempBusy && (_tickCount % 2 == 0 || _cpuTemp == null))
+            if (!_tempBusy && (_tickCount % 8 == 0 || _cpuTemp == null)) // WMI cukup tiap ±8 detik
                 _ = UpdateTempsAsync(gpu: !s.GpuTempOnlyOnAc || onAc);
         }
         else
@@ -607,8 +680,13 @@ public partial class MainWindow : Window
     private async Task LoadLyricsAsync(string title, string artist)
     {
         var duration = _media.GetProgress().Duration;
-        bool same = await _lyrics.LoadAsync(title, artist, duration);
+        var st = AppSettings.Current;
+        bool same = await _lyrics.LoadAsync(title, artist, duration, st.LyricsRomaji, st.LyricsApprox);
         if (!same) return;
+        if (AppSettings.Current.LyricsRomaji)
+        {
+            try { _lyrics.ApplyRomaji(); } catch { }
+        }
         _lyricIndex = -2;
         UpdateMedia();   // tampilkan baris lirik / mode lirik
         UpdateLyrics();
@@ -647,10 +725,8 @@ public partial class MainWindow : Window
         if (_mode == Mode.Lyric)
         {
             LyricBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.3, 1, TimeSpan.FromMilliseconds(220)));
-            Pill.BeginAnimation(WidthProperty, new DoubleAnimation(LyricWidth(), TimeSpan.FromMilliseconds(260))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-            });
+            AnimatePill(LyricWidth(), 32, TimeSpan.FromMilliseconds(260),
+                new CubicEase { EasingMode = EasingMode.EaseOut });
         }
     }
 
@@ -1027,8 +1103,7 @@ public partial class MainWindow : Window
             : new CubicEase { EasingMode = EasingMode.EaseOut };
         var dur = TimeSpan.FromMilliseconds(grow ? 360 : 240);
 
-        Pill.BeginAnimation(WidthProperty, new DoubleAnimation(w, dur) { EasingFunction = sizeEase });
-        Pill.BeginAnimation(HeightProperty, new DoubleAnimation(h, dur) { EasingFunction = sizeEase });
+        AnimatePill(w, h, dur, sizeEase);
         BeginAnimation(RadiusProperty, new DoubleAnimation(r, dur) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
 
         FrameworkElement content = m switch
@@ -1062,10 +1137,8 @@ public partial class MainWindow : Window
 
     private void AnimateExpandedHeight()
     {
-        Pill.BeginAnimation(HeightProperty, new DoubleAnimation(MeasureExpanded(), TimeSpan.FromMilliseconds(220))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-        });
+        AnimatePill(ExpandedW, MeasureExpanded(), TimeSpan.FromMilliseconds(220),
+            new CubicEase { EasingMode = EasingMode.EaseOut });
     }
 
     private void ShowOsd(string glyph, double level, string valueText, string flashText, Brush? fill)
@@ -1220,6 +1293,49 @@ public partial class MainWindow : Window
             };
             _flashUntil = DateTime.Now.AddSeconds(1.5);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Update otomatis (GitHub Releases)
+    // ------------------------------------------------------------------
+    private async Task CheckUpdatesAsync(bool manual)
+    {
+        bool available = await _updates.CheckAsync();
+        if (!available)
+        {
+            if (manual) ShowStatus("\uE895", "Update", "Notch sudah versi terbaru", $"Versi {_updates.CurrentVersion}");
+            return;
+        }
+
+        var v = _updates.LatestVersion!;
+        if (AppSettings.Current.AutoUpdate && !manual)
+        {
+            // Jangan ganggu saat main game layar penuh; dicoba lagi di pengecekan berikutnya
+            if (_hidden) return;
+            ShowStatus("\uE895", "Update otomatis", $"Memperbarui ke Notch {v}…", "Notch akan terbuka lagi sendiri");
+            await Task.Delay(4000);
+            await InstallUpdateAsync();
+            return;
+        }
+
+        if (!manual && _notifiedVersion == v) return; // sudah diberi tahu
+        _notifiedVersion = v;
+        ShowNotify(new Pending("\uE895", null, "Update tersedia", $"Notch {v} sudah rilis",
+            $"Versi kamu {_updates.CurrentVersion} · klik Update untuk memasang", false,
+            "Update", () => _ = InstallUpdateAsync()));
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (!_updates.UpdateAvailable) return;
+        ShowStatus("\uE896", "Update", $"Mengunduh Notch {_updates.LatestVersion}…", "Tunggu sebentar");
+        bool started = await _updates.DownloadAndRunAsync();
+        if (started)
+        {
+            ExitApp(); // installer memasang lalu membuka Notch lagi
+            return;
+        }
+        ShowStatus("\uE7BA", "Update", "Update gagal", _updates.Status);
     }
 
     // ------------------------------------------------------------------
