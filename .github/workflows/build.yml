@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -15,7 +18,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish (satu file .exe, tanpa perlu install .NET)
+      - name: Publish
         run: >
           dotnet publish NotchApp/NotchApp.csproj
           -c Release -r win-x64 --self-contained true
@@ -25,7 +28,33 @@ jobs:
           -p:DebugType=none
           -o out
 
+      - name: Buat installer (Inno Setup)
+        id: ver
+        shell: pwsh
+        run: |
+          [xml]$proj = Get-Content NotchApp/NotchApp.csproj
+          $ver = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+          if (-not $ver) { $ver = "1.0.0" }
+          "version=$ver" >> $env:GITHUB_OUTPUT
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DMyAppVersion=$ver" installer\Notch.iss
+
       - uses: actions/upload-artifact@v4
         with:
-          name: Notch-win-x64
+          name: Notch-Setup
+          path: out/Notch-Setup-*.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notch-portable
           path: out/Notch.exe
+
+      - name: Rilis di GitHub (sumber auto-update)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Notch ${{ steps.ver.outputs.version }}
+          files: out/Notch-Setup-*.exe
+          make_latest: true
+          overwrite_files: true
