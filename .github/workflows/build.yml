@@ -15,7 +15,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish
+      - name: Publish (satu file .exe, tanpa perlu install .NET)
         run: >
           dotnet publish NotchApp/NotchApp.csproj
           -c Release -r win-x64 --self-contained true
