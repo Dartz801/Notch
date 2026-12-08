@@ -76,6 +76,19 @@ internal sealed class VolumeBrightnessWatcher : IDisposable
         }
     }
 
+    /// <summary>Naik/turunkan volume (dipakai saat scroll di atas notch).</summary>
+    public void AdjustVolume(double delta)
+    {
+        try
+        {
+            var vol = _device?.AudioEndpointVolume;
+            if (vol == null) return;
+            if (delta > 0 && vol.Mute) vol.Mute = false;
+            vol.MasterVolumeLevelScalar = (float)Math.Clamp(vol.MasterVolumeLevelScalar + delta, 0, 1);
+        }
+        catch { }
+    }
+
     private void OnVolume(AudioVolumeNotificationData data)
         => VolumeChanged?.Invoke(data.MasterVolume, data.Muted);
 

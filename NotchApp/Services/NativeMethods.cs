@@ -42,6 +42,32 @@ internal static class NativeMethods
         public uint dwFlags;
     }
 
+    // --- Event jendela aktif berganti (untuk deteksi layar penuh tanpa polling cepat) ---
+    public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+
+    public delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr hwnd,
+        int idObject, int idChild, uint eventThread, uint eventTime);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc,
+        WinEventProc proc, uint idProcess, uint idThread, uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern bool UnhookWinEvent(IntPtr hook);
+
+    // --- Merapikan RAM (working set) ---
+    [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetProcessWorkingSetSize(IntPtr process, IntPtr min, IntPtr max);
+
+    /// <summary>Kembalikan halaman memori yang sedang tidak dipakai ke Windows.</summary>
+    public static void TrimWorkingSet()
+    {
+        try { SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); }
+        catch { }
+    }
+
     private static readonly StringBuilder ClassBuf = new(64);
 
     public static void MakeNotchWindow(IntPtr hwnd)
