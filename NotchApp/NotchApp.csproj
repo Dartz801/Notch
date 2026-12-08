@@ -12,7 +12,7 @@
     <AssemblyName>Notch</AssemblyName>
     <RootNamespace>NotchApp</RootNamespace>
     <ApplicationIcon>notch.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.4.0</Version>
     <Product>Notch</Product>
     <Copyright>©2026 Yudha Prastyo</Copyright>
 

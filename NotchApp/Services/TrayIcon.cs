@@ -5,7 +5,7 @@ using Microsoft.Win32;
 
 namespace NotchApp.Services;
 
-/// <summary>Ikon di system tray: jalan otomatis saat Windows mulai, dan Keluar.</summary>
+/// <summary>Ikon di system tray: Pengaturan, jalan otomatis saat Windows mulai, dan Keluar.</summary>
 internal sealed class TrayIcon : IDisposable
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -13,7 +13,7 @@ internal sealed class TrayIcon : IDisposable
 
     private readonly NotifyIcon _icon;
 
-    public TrayIcon(Action onExit)
+    public TrayIcon(Action onSettings, Action onExit)
     {
         var autoStart = new ToolStripMenuItem("Jalan otomatis saat Windows mulai")
         {
@@ -23,6 +23,7 @@ internal sealed class TrayIcon : IDisposable
         autoStart.CheckedChanged += (_, _) => SetAutoStart(autoStart.Checked);
 
         var menu = new ContextMenuStrip();
+        menu.Items.Add("Pengaturan…", null, (_, _) => onSettings());
         menu.Items.Add(autoStart);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Keluar", null, (_, _) => onExit());
@@ -34,6 +35,7 @@ internal sealed class TrayIcon : IDisposable
             Visible = true,
             ContextMenuStrip = menu,
         };
+        _icon.DoubleClick += (_, _) => onSettings();
     }
 
     private static Icon LoadIcon()

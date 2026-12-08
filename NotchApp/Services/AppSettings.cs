@@ -1,0 +1,75 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace NotchApp.Services;
+
+/// <summary>Pengaturan Notch, disimpan di %APPDATA%\Notch\settings.json.</summary>
+public sealed class AppSettings
+{
+    private static readonly string Dir =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Notch");
+    private static readonly string FilePath = Path.Combine(Dir, "settings.json");
+
+    // ---- Tampilan ----
+    public string Position { get; set; } = "Center";   // Left / Center / Right
+    public double Scale { get; set; } = 1.0;           // 0.8 .. 1.4
+    public double NotchOpacity { get; set; } = 0.98;   // 0.6 .. 1.0
+    public bool AutoHide { get; set; } = true;          // mengecil jadi garis tipis saat tidak dipakai
+
+    // ---- Warna ----
+    public bool AccentFromCover { get; set; } = true;
+    public string AccentColor { get; set; } = "#4ADE80";
+
+    // ---- Fitur ----
+    public bool ShowCpuCompact { get; set; } = true;
+    public bool ShowMedia { get; set; } = true;
+    public bool ShowNotifications { get; set; } = true;
+    public bool NotifyChatOnly { get; set; } = false;
+    public bool ShowAlerts { get; set; } = true;
+    public bool AutoOptimizeRam { get; set; } = true;
+    public int AutoOptimizeThreshold { get; set; } = 30; // persen
+    public bool ShowTemps { get; set; } = true;
+    public bool GpuTempOnlyOnAc { get; set; } = true;
+    public bool ShowNetwork { get; set; } = true;
+    public bool NotifyNetwork { get; set; } = true;
+    public bool ShowPowerMode { get; set; } = true;
+    public bool ShowVolumeOsd { get; set; } = true;
+    public bool ShowCalendar { get; set; } = true;
+    public string CalendarIcsUrl { get; set; } = "";
+
+    public static AppSettings Current { get; } = Load();
+
+    /// <summary>Dipanggil setiap ada perubahan (untuk diterapkan langsung).</summary>
+    public static event Action? Changed;
+
+    public static void RaiseChanged() => Changed?.Invoke();
+
+    private static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch
+        {
+            // File rusak: pakai bawaan
+        }
+        return new AppSettings();
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            File.WriteAllText(FilePath,
+                JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            // Gagal simpan bukan masalah besar
+        }
+    }
+}

@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NotchApp.Services;
@@ -15,22 +18,33 @@ namespace NotchApp;
 
 public partial class MainWindow : Window
 {
-    private enum Mode { Compact, Osd, Expanded }
+    private enum Mode { Mini, Compact, Osd, Notify, Expanded }
 
-    // Ukuran pil per mode (DIP)
+    private sealed record Pending(string Glyph, BitmapImage? Icon, string App, string Title, string Body, bool Alert,
+        string? ActionText = null, Action? OnAction = null, bool Confirm = false);
+
+    // Ukuran dasar jendela & pil (DIP, sebelum dikali skala)
+    private const double BaseW = 520, BaseH = 340;
+    private const double MiniW = 140, MiniH = 6;
     private const double CompactW = 230, CompactH = 34;
     private const double OsdW = 320, OsdH = 40;
-    private const double ExpandedW = 460, ExpandedH = 198;
+    private const double NotifyW = 400, NotifyH = 68;
+    private const double ExpandedW = 460;
 
     private static readonly CultureInfo Indo = new("id-ID");
     private static readonly Color DefaultAccent = Color.FromRgb(0x4A, 0xDE, 0x80);
     private static readonly Brush CpuNormal = Frozen(Color.FromRgb(0x60, 0xA5, 0xFA));
-    private static readonly Brush CpuHot = Frozen(Color.FromRgb(0xF8, 0x71, 0x71));
+    private static readonly Brush AlertRed = Frozen(Color.FromRgb(0xF8, 0x71, 0x71));
     private static readonly Brush BatNormal = Frozen(Color.FromRgb(0x4A, 0xDE, 0x80));
     private static readonly Brush BatLow = Frozen(Color.FromRgb(0xFB, 0xBF, 0x24));
+    private static readonly Brush DimBrush = Frozen(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush SegSelected = Frozen(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush NormalBorder = Frozen(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+    private static readonly Brush AlertBorder = Frozen(Color.FromArgb(0xCC, 0xF8, 0x71, 0x71));
+    private static readonly Brush AlertIconBg = Frozen(Color.FromArgb(0x40, 0xF8, 0x71, 0x71));
+    private static readonly Brush IconBg = Frozen(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
     private static readonly int[] EqDurations = { 420, 330, 510, 380 };
 
-    // Sudut bawah pil sebagai properti agar bisa dianimasikan mulus
     public static readonly DependencyProperty RadiusProperty = DependencyProperty.Register(
         nameof(Radius), typeof(double), typeof(MainWindow),
         new PropertyMetadata(17.0, (d, e) =>
@@ -45,96 +59,214 @@ public partial class MainWindow : Window
         set => SetValue(RadiusProperty, value);
     }
 
-    // Timer: hanya satu yang jalan terus (2 detik saat kecil, 1 detik saat lebar)
+    // ---- Timer ----
     private readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _osdHide = new() { Interval = TimeSpan.FromMilliseconds(1800) };
+    private readonly DispatcherTimer _notifyHide = new() { Interval = TimeSpan.FromMilliseconds(4500) };
     private readonly DispatcherTimer _enterDelay = new() { Interval = TimeSpan.FromMilliseconds(140) };
     private readonly DispatcherTimer _leaveDelay = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly DispatcherTimer _netDebounce = new() { Interval = TimeSpan.FromMilliseconds(2500) };
     private readonly DispatcherTimer _trim = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(8) };
 
+    // ---- Layanan ----
     private readonly SystemStats _stats = new();
     private readonly MediaService _media = new();
     private readonly VolumeBrightnessWatcher _vb = new();
+    private readonly NotificationService _notif = new();
+    private readonly HardwareMonitor _hw = new();
+    private readonly NetworkMonitor _net = new();
+    private readonly CalendarService _cal = new();
     private readonly SolidColorBrush _accent = new(DefaultAccent);
     private TrayIcon? _tray;
+    private SettingsWindow? _settingsWindow;
 
+    // ---- Status ----
     private Mode _mode = Mode.Compact;
-    private bool _hover, _hidden, _eqRunning, _wasCharging, _firstTrimDone;
+    private bool _hover, _hidden, _eqRunning, _wasCharging, _firstTrimDone, _alertBusy, _tempBusy, _inSetMode;
+    private bool _actionArmed, _optimizing;
+    private DateTime _nextAutoOptimize = DateTime.Now.AddMinutes(1); // beri waktu setelah start
+    private TimeSpan _autoBackoff = TimeSpan.FromMinutes(10);
+    private Pending? _current;
     private double _lastCpu;
-    private DateTime _flashUntil, _lastTrim;
+    private double? _cpuTemp;
+    private int? _gpuTemp;
+    private int _tickCount;
+    private DateTime _flashUntil, _lastTrim, _lastCpuAlert, _lastMemAlert;
+    private DateTime? _cpuHighSince, _memHighSince;
+    private readonly Queue<Pending> _queue = new();
+    private List<CalEvent> _calToday = new();
+    private int _calStamp = -1;
+    private readonly HashSet<string> _reminded = new();
     private IntPtr _hwnd, _winHook;
-    private NativeMethods.WinEventProc? _winEventProc; // disimpan agar tidak dibersihkan GC
-    private System.Windows.Media.Imaging.BitmapImage? _thumbSource;
+    private NativeMethods.WinEventProc? _winEventProc;
+    private BitmapImage? _thumbSource;
     private ImageBrush? _thumbBrush;
 
     public MainWindow()
     {
         InitializeComponent();
-        CenterOnTop();
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;
             NativeMethods.MakeNotchWindow(_hwnd);
         };
         Loaded += OnLoaded;
+        ApplySettings();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         foreach (var bar in Equalizer.Children.OfType<Border>()) bar.Background = _accent;
+        MiniLine.Background = _accent;
         ProgressFill.Background = _accent;
 
         _tick.Tick += (_, _) => OnTick();
         _osdHide.Tick += (_, _) => OnOsdTimeout();
+        _notifyHide.Tick += (_, _) => OnNotifyTimeout();
         _enterDelay.Tick += (_, _) =>
         {
             _enterDelay.Stop();
-            if (_hover) { _osdHide.Stop(); SetMode(Mode.Expanded); }
+            if (_hover) { _osdHide.Stop(); _notifyHide.Stop(); SetMode(Mode.Expanded); }
         };
         _leaveDelay.Tick += (_, _) =>
         {
             _leaveDelay.Stop();
-            if (!_hover && _mode == Mode.Expanded) SetMode(Mode.Compact);
+            if (!_hover && _mode == Mode.Expanded)
+            {
+                SetMode(IdleMode());
+                ShowNextQueued();
+            }
         };
+        _netDebounce.Tick += (_, _) => OnNetworkSettled();
         _trim.Tick += (_, _) => OnTrim();
 
-        SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(CenterOnTop);
+        AppSettings.Changed += () => Dispatcher.BeginInvoke(ApplySettings);
+        SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(PositionWindow);
         SystemEvents.PowerModeChanged += (_, ev) =>
         {
             if (ev.Mode == PowerModes.StatusChange) Dispatcher.BeginInvoke(OnPowerStatus);
         };
         _wasCharging = _stats.GetBattery().Charging;
 
-        // Deteksi game/video layar penuh berbasis event: langsung sembunyi saat jendela aktif berganti
+        // Jendela aktif berganti → cek layar penuh seketika
         _winEventProc = (_, _, _, _, _, _, _) => CheckFullscreen();
         _winHook = NativeMethods.SetWinEventHook(NativeMethods.EVENT_SYSTEM_FOREGROUND,
             NativeMethods.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, 0);
 
         _vb.VolumeChanged += (level, muted) => Dispatcher.BeginInvoke(() =>
         {
+            if (!AppSettings.Current.ShowVolumeOsd) return;
             int pct = (int)Math.Round(level * 100);
             ShowOsd(VolumeGlyph(level, muted), muted ? 0 : level,
                     muted ? "Bisu" : $"{pct}%", muted ? "Volume · bisu" : $"Volume · {pct}%", null);
         });
         _vb.BrightnessChanged += level => Dispatcher.BeginInvoke(() =>
-            ShowOsd("", level / 100.0, $"{level}%", $"Kecerahan · {level}%", null));
+        {
+            if (!AppSettings.Current.ShowVolumeOsd) return;
+            ShowOsd("", level / 100.0, $"{level}%", $"Kecerahan · {level}%", null);
+        });
         _vb.Start();
 
         _media.Changed += () => Dispatcher.BeginInvoke(UpdateMedia);
 
-        _tray = new TrayIcon(ExitApp);
+        _net.StatusMaybeChanged += () => Dispatcher.BeginInvoke(() => { _netDebounce.Stop(); _netDebounce.Start(); });
+        _net.Start();
+
+        _notif.Arrived += item =>
+        {
+            if (!AppSettings.Current.ShowNotifications) return;
+            ShowNotify(new Pending("", item.Icon, item.App, item.Title, item.Body, false));
+        };
+
+        _tray = new TrayIcon(OpenSettings, ExitApp);
 
         _tick.Start();
         _trim.Start();
         OnTick();
         UpdateMedia();
+        if (IdleMode() == Mode.Mini) SetMode(Mode.Mini);
+
         await _media.InitAsync();
+        await _notif.StartAsync();
+        _notif.SetEnabled(AppSettings.Current.ShowNotifications);
+        await RefreshCalendarAsync();
     }
 
-    private void CenterOnTop()
+    // ------------------------------------------------------------------
+    // Pengaturan
+    // ------------------------------------------------------------------
+    private void ApplySettings()
     {
-        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
+        var s = AppSettings.Current;
+
+        double scale = Math.Clamp(s.Scale, 0.8, 1.4);
+        var lt = (ScaleTransform)Root.LayoutTransform;
+        lt.ScaleX = lt.ScaleY = scale;
+        Width = BaseW * scale;
+        Height = BaseH * scale;
+
+        switch (s.Position)
+        {
+            case "Left":
+                Pill.HorizontalAlignment = HorizontalAlignment.Left;
+                Pill.Margin = new Thickness(16, 0, 0, 0);
+                break;
+            case "Right":
+                Pill.HorizontalAlignment = HorizontalAlignment.Right;
+                Pill.Margin = new Thickness(0, 0, 16, 0);
+                break;
+            default:
+                Pill.HorizontalAlignment = HorizontalAlignment.Center;
+                Pill.Margin = new Thickness(0);
+                break;
+        }
+        PositionWindow();
+
+        byte alpha = (byte)Math.Round(Math.Clamp(s.NotchOpacity, 0.5, 1.0) * 255);
+        Pill.Background = Frozen(Color.FromArgb(alpha, 5, 5, 5));
+
+        MediaSection.Visibility = s.ShowMedia ? Visibility.Visible : Visibility.Collapsed;
+        _notif.SetEnabled(s.ShowNotifications);
+        if (s.ShowCalendar) _ = RefreshCalendarAsync(); // dibatasi otomatis; unduh ulang hanya jika alamat berubah
+
+        UpdateMedia();
+        if (IsIdle && _mode != IdleMode() && IsLoaded) SetMode(IdleMode());
+        if (_mode == Mode.Expanded)
+        {
+            RefreshExpanded();
+            AnimateExpandedHeight();
+        }
+    }
+
+    private void PositionWindow()
+    {
+        double screenW = SystemParameters.PrimaryScreenWidth;
+        Left = AppSettings.Current.Position switch
+        {
+            "Left" => 0,
+            "Right" => screenW - Width,
+            _ => (screenW - Width) / 2,
+        };
         Top = 0;
+    }
+
+    private void OpenSettings()
+    {
+        if (_settingsWindow != null)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+        _settingsWindow = new SettingsWindow(() => _notif.Status, () => _cal.Status, ReloadCalendar);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    private void ReloadCalendar()
+    {
+        _cal.Invalidate();
+        _ = RefreshCalendarAsync();
     }
 
     // ------------------------------------------------------------------
@@ -142,32 +274,39 @@ public partial class MainWindow : Window
     // ------------------------------------------------------------------
     private void OnTick()
     {
+        _tickCount++;
         CheckFullscreen();
         if (_hidden) return; // saat game layar penuh: tidak menghitung apa pun
 
+        var s = AppSettings.Current;
         _lastCpu = _stats.SampleCpu();
         ClockText.Text = DateTime.Now.ToString("HH:mm");
         CpuCompact.Text = $"{Math.Round(_lastCpu * 100)}%";
+
+        if (s.ShowAlerts || s.AutoOptimizeRam) CheckResourceAlerts();
+
+        if (s.ShowCalendar && _cal.HasCalendar)
+        {
+            if (_tickCount % 60 == 0) _ = RefreshCalendarAsync(); // layanan sendiri membatasi 15 menit
+            CheckCalendarReminders();
+        }
 
         if (_mode == Mode.Expanded) RefreshExpanded();
     }
 
     private void RefreshExpanded()
     {
+        var s = AppSettings.Current;
         var now = DateTime.Now;
+        bool layoutChanged = false;
+
         BigClock.Text = now.ToString("HH:mm");
         DayText.Text = now.ToString("dddd", Indo);
         if (now >= _flashUntil) DateText.Text = now.ToString("d MMMM yyyy", Indo);
 
-        CpuLabel.Text = $"CPU  {Math.Round(_lastCpu * 100)}%";
-        SetBar(CpuBar, _lastCpu);
-        CpuBar.Background = _lastCpu >= 0.8 ? CpuHot : CpuNormal;
-
-        var (usedGb, totalGb) = _stats.GetMemory();
-        RamLabel.Text = $"RAM  {usedGb:0.0}/{totalGb:0} GB";
-        SetBar(RamBar, totalGb > 0 ? usedGb / totalGb : 0);
-
+        // ---- Baterai ----
         var bat = _stats.GetBattery();
+        bool onAc = !bat.HasBattery || bat.Charging;
         if (!bat.HasBattery)
         {
             BatLabel.Text = "Daya  AC";
@@ -184,29 +323,105 @@ public partial class MainWindow : Window
             BatBar.Background = bat.Percent <= 20 && !bat.Charging ? BatLow : BatNormal;
         }
 
-        UpdateProgress();
+        // ---- Suhu (dibaca di thread lain tiap 2 detik) ----
+        if (s.ShowTemps)
+        {
+            if (!_tempBusy && (_tickCount % 2 == 0 || _cpuTemp == null))
+                _ = UpdateTempsAsync(gpu: !s.GpuTempOnlyOnAc || onAc);
+        }
+        else
+        {
+            _cpuTemp = null;
+            _gpuTemp = null;
+        }
+
+        // ---- CPU / RAM ----
+        string temp = s.ShowTemps && _cpuTemp is double t ? $" · {t:0}°C" : "";
+        CpuLabel.Text = $"CPU  {Math.Round(_lastCpu * 100)}%{temp}";
+        SetBar(CpuBar, _lastCpu);
+        CpuBar.Background = _lastCpu >= 0.8 ? AlertRed : CpuNormal;
+
+        var (usedGb, totalGb) = _stats.GetMemory();
+        RamLabel.Text = $"RAM  {usedGb:0.0}/{totalGb:0} GB";
+        SetBar(RamBar, totalGb > 0 ? usedGb / totalGb : 0);
+
+        // ---- Baris info: jaringan, GPU, mode daya ----
+        layoutChanged |= SetVisible(NetPanel, s.ShowNetwork);
+        if (s.ShowNetwork)
+        {
+            var (down, up) = _net.SampleSpeed();
+            NetDown.Text = down < 0 ? "–" : FormatSpeed(down);
+            NetUp.Text = up < 0 ? "–" : FormatSpeed(up);
+        }
+
+        bool showGpu = s.ShowTemps && _gpuTemp != null;
+        layoutChanged |= SetVisible(GpuTempText, showGpu);
+        if (showGpu) GpuTempText.Text = $"GPU {_gpuTemp}°C";
+
+        PowerMode? pm = s.ShowPowerMode ? HardwareMonitor.GetPowerMode() : null;
+        layoutChanged |= SetVisible(PowerPanel, pm != null);
+        if (pm != null) UpdatePowerButtons(pm.Value);
+
+        layoutChanged |= SetVisible(InfoRow, s.ShowNetwork || showGpu || pm != null);
+
+        // ---- Kalender ----
+        layoutChanged |= SetVisible(CalendarRow, s.ShowCalendar && _cal.HasCalendar);
+        if (CalendarRow.Visibility == Visibility.Visible) UpdateCalendarRow(now);
+
+        // ---- Musik ----
+        layoutChanged |= UpdateProgress();
+
+        if (layoutChanged && !_inSetMode && _mode == Mode.Expanded) AnimateExpandedHeight();
     }
 
-    private void UpdateProgress()
+    private async Task UpdateTempsAsync(bool gpu)
     {
-        if (!_media.HasMedia || !_media.HasTimeline)
+        _tempBusy = true;
+        try
         {
-            ProgressRow.Visibility = Visibility.Hidden;
-            return;
+            var (cpu, g) = await Task.Run(() => (_hw.ReadCpuTemp(), gpu ? _hw.ReadGpuTemp() : null));
+            _cpuTemp = cpu;
+            _gpuTemp = g;
         }
-        ProgressRow.Visibility = Visibility.Visible;
+        catch
+        {
+            // abaikan
+        }
+        finally
+        {
+            _tempBusy = false;
+        }
+    }
+
+    private bool UpdateProgress()
+    {
+        bool show = AppSettings.Current.ShowMedia && _media.HasMedia && _media.HasTimeline;
+        bool changed = SetVisible(ProgressRow, show);
+        if (!show) return changed;
+
         var (pos, total) = _media.GetProgress();
         ElapsedText.Text = FormatTime(pos);
         TotalText.Text = FormatTime(total);
         SetBar(ProgressFill, total.TotalSeconds > 0 ? pos.TotalSeconds / total.TotalSeconds : 0);
+        return changed;
+    }
+
+    private void UpdatePowerButtons(PowerMode mode)
+    {
+        foreach (var (btn, m) in new[] { (PwrEff, PowerMode.Efficiency), (PwrBal, PowerMode.Balanced), (PwrPerf, PowerMode.Performance) })
+        {
+            bool sel = m == mode;
+            btn.Background = sel ? SegSelected : Brushes.Transparent;
+            btn.Foreground = sel ? Brushes.White : DimBrush;
+        }
     }
 
     private void UpdateMedia()
     {
-        bool has = _media.HasMedia;
+        var s = AppSettings.Current;
+        bool has = s.ShowMedia && _media.HasMedia;
         bool playing = has && _media.IsPlaying;
 
-        // Gambar cover: buat brush sekali per lagu
         if (!ReferenceEquals(_thumbSource, _media.Thumbnail))
         {
             _thumbSource = _media.Thumbnail;
@@ -219,25 +434,29 @@ public partial class MainWindow : Window
         MiniArt.Visibility = playing && _thumbBrush != null ? Visibility.Visible : Visibility.Collapsed;
 
         Equalizer.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
-        CpuCompactPanel.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
+        MiniLine.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
+        CpuCompactPanel.Visibility = !playing && s.ShowCpuCompact ? Visibility.Visible : Visibility.Collapsed;
 
         MediaTitle.Text = has ? _media.Title : "Tidak ada musik";
         MediaArtist.Text = has ? _media.Artist : "Putar lagu di Spotify, YouTube, dll.";
         PlayIcon.Text = playing ? "" : "";
         MediaButtons.IsEnabled = has;
 
-        // Warna aksen mengikuti cover lagu
-        var target = _media.Accent ?? DefaultAccent;
+        // Warna aksen: ikut cover lagu atau warna tetap dari pengaturan
+        Color target = s.AccentFromCover
+            ? _media.Accent ?? DefaultAccent
+            : ParseColor(s.AccentColor) ?? DefaultAccent;
         if (_accent.Color != target)
             _accent.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(target, TimeSpan.FromMilliseconds(450)));
 
-        if (_mode == Mode.Expanded) UpdateProgress();
+        if (_mode == Mode.Expanded && UpdateProgress() && !_inSetMode) AnimateExpandedHeight();
         UpdateEqualizer();
     }
 
     private void UpdateEqualizer()
     {
-        bool run = _mode == Mode.Compact && !_hidden && _media.HasMedia && _media.IsPlaying;
+        bool run = _mode == Mode.Compact && !_hidden && AppSettings.Current.ShowMedia &&
+                   _media.HasMedia && _media.IsPlaying;
         if (run == _eqRunning) return;
         _eqRunning = run;
 
@@ -265,6 +484,178 @@ public partial class MainWindow : Window
         }
     }
 
+    // ------------------------------------------------------------------
+    // Peringatan CPU / RAM tinggi
+    // ------------------------------------------------------------------
+    private void CheckResourceAlerts()
+    {
+        var now = DateTime.Now;
+        bool alerts = AppSettings.Current.ShowAlerts;
+
+        if (alerts && _lastCpu >= 0.8)
+        {
+            _cpuHighSince ??= now;
+            if ((now - _cpuHighSince.Value).TotalSeconds >= 10 &&
+                (now - _lastCpuAlert).TotalMinutes >= 2 && !_alertBusy)
+            {
+                _lastCpuAlert = now;
+                _ = CpuAlertAsync();
+            }
+        }
+        else
+        {
+            _cpuHighSince = null;
+        }
+
+        var (used, total) = _stats.GetMemory();
+        double memLoad = total > 0 ? used / total : 0;
+
+        // Optimasi RAM otomatis di atas batas yang diatur, dengan jeda pengaman
+        var st = AppSettings.Current;
+        if (st.AutoOptimizeRam && memLoad * 100 >= Math.Clamp(st.AutoOptimizeThreshold, 20, 95) &&
+            !_optimizing && now >= _nextAutoOptimize)
+        {
+            _ = AutoOptimizeAsync();
+        }
+        if (alerts && memLoad >= 0.9)
+        {
+            _memHighSince ??= now;
+            if ((now - _memHighSince.Value).TotalSeconds >= 10 &&
+                (now - _lastMemAlert).TotalMinutes >= 3 && !_alertBusy)
+            {
+                _lastMemAlert = now;
+                _ = MemAlertAsync(memLoad);
+            }
+        }
+        else
+        {
+            _memHighSince = null;
+        }
+    }
+
+    private async Task CpuAlertAsync()
+    {
+        _alertBusy = true;
+        try
+        {
+            var (name, pct) = await Task.Run(() => ProcessMonitor.TopCpu());
+            string body = name.Length > 0 ? $"Paling berat: {name} ({pct:0}%)" : "Lebih dari 10 detik";
+            bool canKill = Optimizer.CanKill(name);
+            ShowNotify(new Pending("\uE7BA", null, "Peringatan", $"CPU tinggi · {Math.Round(_lastCpu * 100)}%", body, true,
+                canKill ? $"Tutup {name}" : null,
+                canKill ? () => KillProcess(name) : null,
+                Confirm: true));
+        }
+        catch { }
+        finally { _alertBusy = false; }
+    }
+
+    private async Task MemAlertAsync(double load)
+    {
+        _alertBusy = true;
+        try
+        {
+            var (name, gb) = await Task.Run(() => ProcessMonitor.TopMemory());
+            string body = name.Length > 0 ? $"Paling besar: {name} ({gb:0.0} GB)" : "Lebih dari 10 detik";
+            ShowNotify(new Pending("\uE7BA", null, "Peringatan", $"RAM hampir penuh · {Math.Round(load * 100)}%", body, true,
+                "Optimasi", () => _ = RunOptimizeAsync()));
+        }
+        catch { }
+        finally { _alertBusy = false; }
+    }
+
+    // ------------------------------------------------------------------
+    // Kalender
+    // ------------------------------------------------------------------
+    private async Task RefreshCalendarAsync()
+    {
+        await _cal.RefreshIfNeededAsync();
+        _calStamp = -1; // hitung ulang daftar hari ini
+    }
+
+    private List<CalEvent> CalendarToday()
+    {
+        var now = DateTime.Now;
+        int stamp = now.DayOfYear * 10000 + now.Hour * 60 + now.Minute;
+        if (stamp != _calStamp)
+        {
+            _calToday = _cal.Today();
+            _calStamp = stamp;
+        }
+        return _calToday;
+    }
+
+    private void CheckCalendarReminders()
+    {
+        var now = DateTime.Now;
+        foreach (var e in CalendarToday())
+        {
+            if (e.AllDay) continue;
+            double mins = (e.Start - now).TotalMinutes;
+            if (mins <= 0 || mins > 10) continue;
+            if (!_reminded.Add(e.Uid + "|" + e.Start.Ticks)) continue;
+            ShowNotify(new Pending("", null, "Kalender", e.Title,
+                $"Mulai {e.Start:HH:mm} · {Math.Ceiling(mins)} menit lagi", false));
+        }
+    }
+
+    private void UpdateCalendarRow(DateTime now)
+    {
+        var today = CalendarToday();
+        var next = today.FirstOrDefault(e => !e.AllDay && e.End > now)
+                   ?? today.FirstOrDefault(e => e.AllDay);
+
+        if (next == null)
+        {
+            CalTime.Text = "";
+            CalTitle.Text = "Tidak ada acara lagi hari ini";
+            return;
+        }
+
+        if (next.AllDay)
+        {
+            CalTime.Text = "Seharian";
+            CalTitle.Text = next.Title;
+            return;
+        }
+
+        CalTime.Text = next.Start.ToString("HH:mm");
+        double mins = (next.Start - now).TotalMinutes;
+        string when = mins <= 0 ? " · sedang berlangsung"
+                    : mins < 60 ? $" · {Math.Ceiling(mins)} mnt lagi"
+                    : "";
+        CalTitle.Text = next.Title + when;
+    }
+
+    // ------------------------------------------------------------------
+    // Jaringan, baterai, layar penuh, memori
+    // ------------------------------------------------------------------
+    private void OnNetworkSettled()
+    {
+        _netDebounce.Stop();
+        var change = _net.CheckChange();
+        if (change == null || !AppSettings.Current.NotifyNetwork) return;
+
+        var (connected, name, wifi) = change.Value;
+        if (connected)
+            ShowNotify(new Pending(wifi ? "" : "", null, wifi ? "Wi-Fi" : "Jaringan",
+                name.Length > 0 ? $"Tersambung ke {name}" : "Tersambung", "Internet tersedia", false));
+        else
+            ShowNotify(new Pending("", null, "Jaringan", "Internet terputus",
+                "Periksa Wi-Fi atau kabel", true));
+    }
+
+    private void OnPowerStatus()
+    {
+        var b = _stats.GetBattery();
+        if (!b.HasBattery || b.Charging == _wasCharging) return;
+        _wasCharging = b.Charging;
+        if (b.Charging)
+            ShowOsd("", b.Percent / 100.0, $"{b.Percent}%", $"Mengisi daya · {b.Percent}%", BatNormal);
+        else
+            ShowOsd(BatteryGlyph(b.Percent, false), b.Percent / 100.0, $"{b.Percent}%", $"Pakai baterai · {b.Percent}%", null);
+    }
+
     private void CheckFullscreen()
     {
         bool fullscreen = NativeMethods.IsForegroundFullscreen(_hwnd);
@@ -285,24 +676,12 @@ public partial class MainWindow : Window
         UpdateEqualizer();
     }
 
-    private void OnPowerStatus()
-    {
-        var b = _stats.GetBattery();
-        if (!b.HasBattery || b.Charging == _wasCharging) return;
-        _wasCharging = b.Charging;
-        if (b.Charging)
-            ShowOsd("", b.Percent / 100.0, $"{b.Percent}%", $"Mengisi daya · {b.Percent}%", BatNormal);
-        else
-            ShowOsd(BatteryGlyph(b.Percent, false), b.Percent / 100.0, $"{b.Percent}%", $"Pakai baterai · {b.Percent}%", null);
-    }
-
     private void OnTrim()
     {
         _trim.Stop();
-        if (_mode != Mode.Compact) return;
+        if (!IsIdle) return;
         if (!_firstTrimDone)
         {
-            // Sekali setelah start: buang sisa memori start-up
             _firstTrimDone = true;
             GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         }
@@ -317,21 +696,33 @@ public partial class MainWindow : Window
     private void SetMode(Mode m)
     {
         if (_mode == m) return;
+        _inSetMode = true;
         _mode = m;
 
+        MiniContent.Visibility = m == Mode.Mini ? Visibility.Visible : Visibility.Collapsed;
         Compact.Visibility = m == Mode.Compact ? Visibility.Visible : Visibility.Collapsed;
         Osd.Visibility = m == Mode.Osd ? Visibility.Visible : Visibility.Collapsed;
+        Notify.Visibility = m == Mode.Notify ? Visibility.Visible : Visibility.Collapsed;
         Expanded.Visibility = m == Mode.Expanded ? Visibility.Visible : Visibility.Collapsed;
         _tick.Interval = TimeSpan.FromSeconds(m == Mode.Expanded ? 1 : 2);
+        if (m != Mode.Notify) Pill.BorderBrush = NormalBorder;
+
+        if (m == Mode.Expanded)
+        {
+            _net.ResetSpeed();
+            RefreshExpanded();
+        }
 
         var (w, h, r) = m switch
         {
-            Mode.Expanded => (ExpandedW, ExpandedH, 30.0),
+            Mode.Expanded => (ExpandedW, MeasureExpanded(), 30.0),
+            Mode.Notify => (NotifyW, NotifyH, 26.0),
             Mode.Osd => (OsdW, OsdH, 20.0),
+            Mode.Mini => (MiniW, MiniH, 3.0),
             _ => (CompactW, CompactH, 17.0),
         };
 
-        bool grow = m == Mode.Expanded;
+        bool grow = m is Mode.Expanded or Mode.Notify;
         IEasingFunction sizeEase = grow
             ? new BackEase { Amplitude = 0.3, EasingMode = EasingMode.EaseOut }
             : new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -341,7 +732,14 @@ public partial class MainWindow : Window
         Pill.BeginAnimation(HeightProperty, new DoubleAnimation(h, dur) { EasingFunction = sizeEase });
         BeginAnimation(RadiusProperty, new DoubleAnimation(r, dur) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
 
-        Grid content = m switch { Mode.Expanded => Expanded, Mode.Osd => Osd, _ => Compact };
+        FrameworkElement content = m switch
+        {
+            Mode.Expanded => Expanded,
+            Mode.Notify => Notify,
+            Mode.Osd => Osd,
+            Mode.Mini => MiniContent,
+            _ => Compact,
+        };
         var fadeDur = TimeSpan.FromMilliseconds(grow ? 260 : 180);
         content.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, fadeDur));
         var scale = (ScaleTransform)content.RenderTransform;
@@ -349,9 +747,24 @@ public partial class MainWindow : Window
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
 
-        if (m == Mode.Expanded) RefreshExpanded();
-        if (m == Mode.Compact) { _trim.Stop(); _trim.Start(); }
+        if (m is Mode.Compact or Mode.Mini) { _trim.Stop(); _trim.Start(); }
+        _enterDelay.Interval = TimeSpan.FromMilliseconds(m == Mode.Mini ? 350 : 140);
         UpdateEqualizer();
+        _inSetMode = false;
+    }
+
+    private double MeasureExpanded()
+    {
+        Expanded.Measure(new Size(ExpandedW - 2, double.PositiveInfinity));
+        return Math.Ceiling(Expanded.DesiredSize.Height) + 1;
+    }
+
+    private void AnimateExpandedHeight()
+    {
+        Pill.BeginAnimation(HeightProperty, new DoubleAnimation(MeasureExpanded(), TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        });
     }
 
     private void ShowOsd(string glyph, double level, string valueText, string flashText, Brush? fill)
@@ -360,11 +773,11 @@ public partial class MainWindow : Window
 
         if (_mode == Mode.Expanded)
         {
-            // Sedang dibuka: tampilkan sebentar di baris tanggal
             DateText.Text = flashText;
             _flashUntil = DateTime.Now.AddSeconds(1.5);
             return;
         }
+        if (_mode == Mode.Notify) return; // jangan potong notifikasi
 
         OsdIcon.Text = glyph;
         OsdValue.Text = valueText;
@@ -381,7 +794,65 @@ public partial class MainWindow : Window
     private void OnOsdTimeout()
     {
         _osdHide.Stop();
-        if (_mode == Mode.Osd) SetMode(_hover ? Mode.Expanded : Mode.Compact);
+        if (_mode != Mode.Osd) return;
+        if (_hover) SetMode(Mode.Expanded);
+        else { SetMode(IdleMode()); ShowNextQueued(); }
+    }
+
+    private void ShowNotify(Pending p)
+    {
+        if (_hidden) return; // sedang main game: jangan ganggu
+        if (_mode is Mode.Expanded or Mode.Notify || _hover)
+        {
+            if (_queue.Count < 5) _queue.Enqueue(p);
+            return;
+        }
+        Present(p);
+    }
+
+    private void Present(Pending p)
+    {
+        NotifyApp.Text = p.App;
+        NotifyTitle.Text = p.Title;
+        NotifyBody.Text = p.Body;
+        NotifyBody.Visibility = p.Body.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NotifyGlyph.Text = p.Glyph;
+        NotifyGlyph.Foreground = p.Alert ? AlertRed : Brushes.White;
+        NotifyIconBox.Background = p.Alert ? AlertIconBg : IconBg;
+        NotifyImage.Background = p.Icon == null ? null : Freeze(new ImageBrush(p.Icon) { Stretch = Stretch.UniformToFill });
+
+        _current = p;
+        _actionArmed = false;
+        NotifyAction.Visibility = p.OnAction != null ? Visibility.Visible : Visibility.Collapsed;
+        NotifyAction.Content = p.ActionText ?? "";
+        NotifyAction.Background = SegSelected;
+
+        _osdHide.Stop();
+        if (_mode == Mode.Notify)
+        {
+            // Ganti isi tanpa animasi ukuran ulang
+            Notify.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(200)));
+        }
+        else
+        {
+            SetMode(Mode.Notify);
+        }
+        Pill.BorderBrush = p.Alert ? AlertBorder : NormalBorder;
+        _notifyHide.Stop();
+        _notifyHide.Start();
+    }
+
+    private void OnNotifyTimeout()
+    {
+        _notifyHide.Stop();
+        if (_mode != Mode.Notify) return;
+        if (_queue.Count > 0) { Present(_queue.Dequeue()); return; }
+        SetMode(_hover ? Mode.Expanded : IdleMode());
+    }
+
+    private void ShowNextQueued()
+    {
+        if (IsIdle && !_hover && _queue.Count > 0) Present(_queue.Dequeue());
     }
 
     // ------------------------------------------------------------------
@@ -391,7 +862,13 @@ public partial class MainWindow : Window
     {
         _hover = true;
         _leaveDelay.Stop();
-        if (_mode != Mode.Expanded) _enterDelay.Start(); // jeda kecil agar tidak terbuka tanpa sengaja
+        if (_mode == Mode.Notify && _current?.OnAction != null)
+        {
+            // Ada tombol aksi: tahan notifikasi agar tombolnya bisa diklik
+            _notifyHide.Stop();
+            return;
+        }
+        if (_mode != Mode.Expanded) _enterDelay.Start();
     }
 
     private void Pill_MouseLeave(object sender, MouseEventArgs e)
@@ -400,6 +877,11 @@ public partial class MainWindow : Window
         _enterDelay.Stop();
         _leaveDelay.Stop();
         _leaveDelay.Start();
+        if (_mode == Mode.Notify)
+        {
+            _notifyHide.Stop();
+            _notifyHide.Start();
+        }
     }
 
     private void Pill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -407,6 +889,7 @@ public partial class MainWindow : Window
         if (_mode == Mode.Expanded) return;
         _enterDelay.Stop();
         _osdHide.Stop();
+        _notifyHide.Stop();
         SetMode(Mode.Expanded);
     }
 
@@ -419,24 +902,175 @@ public partial class MainWindow : Window
     private void Prev_Click(object sender, RoutedEventArgs e) => _media.Previous();
     private void PlayPause_Click(object sender, RoutedEventArgs e) => _media.PlayPause();
     private void Next_Click(object sender, RoutedEventArgs e) => _media.Next();
+    private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
+
+    private void Power_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button b || b.Tag is not string tag || !int.TryParse(tag, out int v)) return;
+        var mode = (PowerMode)v;
+        if (HardwareMonitor.SetPowerMode(mode))
+        {
+            UpdatePowerButtons(mode);
+            DateText.Text = mode switch
+            {
+                PowerMode.Efficiency => "Mode daya · Hemat",
+                PowerMode.Performance => "Mode daya · Performa",
+                _ => "Mode daya · Seimbang",
+            };
+            _flashUntil = DateTime.Now.AddSeconds(1.5);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Optimasi RAM & tutup proses
+    // ------------------------------------------------------------------
+    private void Optimize_Click(object sender, RoutedEventArgs e) => _ = RunOptimizeAsync();
+
+    private void NotifyAction_Click(object sender, RoutedEventArgs e)
+    {
+        var p = _current;
+        if (p?.OnAction == null) return;
+
+        if (p.Confirm && !_actionArmed)
+        {
+            _actionArmed = true;
+            NotifyAction.Content = "Yakin? Klik lagi";
+            NotifyAction.Background = AlertIconBg;
+            _notifyHide.Stop();
+            _notifyHide.Start();
+            return;
+        }
+
+        _notifyHide.Stop();
+        NotifyAction.Visibility = Visibility.Collapsed;
+        p.OnAction();
+    }
+
+    private async Task RunOptimizeAsync()
+    {
+        if (_optimizing) return;
+        _optimizing = true;
+        OptimizeButton.IsEnabled = false;
+        try
+        {
+            ShowStatus("\uE945", "Optimasi RAM", "Mengoptimasi RAM…", "Merapikan memori aplikasi yang menganggur");
+            var r = await Task.Run(() => Optimizer.TrimAll(_stats));
+            string title = r.FreedGb >= 0.05 ? $"{r.FreedGb:0.0} GB RAM dilepas" : "RAM sudah optimal";
+            string body = $"Sekarang {r.UsedGb:0.0}/{r.TotalGb:0} GB · {r.Count} aplikasi dirapikan";
+            ShowStatus("\uE73E", "Optimasi RAM", title, body);
+        }
+        catch
+        {
+            ShowStatus("\uE7BA", "Optimasi RAM", "Gagal mengoptimasi", "Coba lagi nanti");
+        }
+        finally
+        {
+            _optimizing = false;
+            OptimizeButton.IsEnabled = true;
+        }
+    }
+
+    private async Task AutoOptimizeAsync()
+    {
+        _optimizing = true;
+        try
+        {
+            int threshold = Math.Clamp(AppSettings.Current.AutoOptimizeThreshold, 20, 95);
+            var r = await Task.Run(() => Optimizer.TrimAll(_stats));
+            double after = r.TotalGb > 0 ? r.UsedGb / r.TotalGb * 100 : 0;
+
+            if (after < threshold)
+            {
+                // Berhasil turun: boleh coba lagi 5 menit lagi
+                _autoBackoff = TimeSpan.FromMinutes(10);
+                _nextAutoOptimize = DateTime.Now.AddMinutes(5);
+            }
+            else
+            {
+                // Memang dipakai aplikasi: jangan dipaksa terus (10 → 20 → 40 → 60 menit)
+                _nextAutoOptimize = DateTime.Now + _autoBackoff;
+                _autoBackoff = TimeSpan.FromMinutes(Math.Min(60, _autoBackoff.TotalMinutes * 2));
+            }
+
+            if (r.FreedGb >= 0.3)
+                ShowStatus("\uE945", "Optimasi otomatis", $"{r.FreedGb:0.0} GB RAM dilepas",
+                    $"RAM sekarang {after:0}% · batas {threshold}%");
+        }
+        catch
+        {
+            _nextAutoOptimize = DateTime.Now.AddMinutes(10);
+        }
+        finally
+        {
+            _optimizing = false;
+        }
+    }
+
+    private async void KillProcess(string name)
+    {
+        ShowStatus("\uE7BA", "Proses", $"Menutup {name}…", "");
+        int killed = await Task.Run(() => Optimizer.Kill(name));
+        if (killed > 0)
+            ShowStatus("\uE73E", "Proses", $"{name} ditutup", $"{killed} proses dihentikan");
+        else
+            ShowStatus("\uE7BA", "Proses", $"Gagal menutup {name}", "Mungkin butuh hak administrator");
+    }
+
+    /// <summary>Tampilkan status singkat: di baris tanggal saat terbuka, atau sebagai notifikasi.</summary>
+    private void ShowStatus(string glyph, string app, string title, string body)
+    {
+        if (_hidden) return;
+        if (_mode == Mode.Expanded)
+        {
+            DateText.Text = title;
+            _flashUntil = DateTime.Now.AddSeconds(3);
+            return;
+        }
+        var p = new Pending(glyph, null, app, title, body, false);
+        if (_mode == Mode.Notify) Present(p);
+        else ShowNotify(p);
+    }
 
     private void ExitApp()
     {
         _tick.Stop();
         if (_winHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(_winHook);
         _vb.Dispose();
+        _hw.Dispose();
         _tray?.Dispose();
+        AppSettings.Save();
         Application.Current.Shutdown();
     }
 
     // ------------------------------------------------------------------
     // Helper
     // ------------------------------------------------------------------
+    /// <summary>Mode diam: garis tipis (auto-hide) atau pil kecil.</summary>
+    private static Mode IdleMode() => AppSettings.Current.AutoHide ? Mode.Mini : Mode.Compact;
+
+    private bool IsIdle => _mode is Mode.Mini or Mode.Compact;
+
+    /// <summary>Atur visibilitas; true jika berubah.</summary>
+    private static bool SetVisible(UIElement el, bool visible)
+    {
+        var v = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (el.Visibility == v) return false;
+        el.Visibility = v;
+        return true;
+    }
+
     private static void SetBar(Border bar, double fraction)
         => ((ScaleTransform)bar.RenderTransform).ScaleX = Math.Clamp(fraction, 0, 1);
 
     private static string FormatTime(TimeSpan t)
         => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : $"{(int)t.TotalMinutes}:{t.Seconds:00}";
+
+    private static string FormatSpeed(double bytesPerSec)
+    {
+        if (bytesPerSec >= 1024 * 1024) return $"{bytesPerSec / 1024 / 1024:0.0} MB/s";
+        if (bytesPerSec >= 1024) return $"{bytesPerSec / 1024:0} KB/s";
+        return $"{bytesPerSec:0} B/s";
+    }
 
     private static string VolumeGlyph(double level, bool muted)
     {
@@ -451,6 +1085,12 @@ public partial class MainWindow : Window
         int i = Math.Clamp(percent / 10, 0, 10);
         if (charging) return i >= 9 ? "" : ((char)(0xE85A + i)).ToString();
         return i >= 10 ? "" : ((char)(0xE850 + i)).ToString();
+    }
+
+    private static Color? ParseColor(string hex)
+    {
+        try { return (Color)ColorConverter.ConvertFromString(hex); }
+        catch { return null; }
     }
 
     private static Brush Frozen(Color c)
